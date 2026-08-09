@@ -1,7 +1,7 @@
 import sqlite3
 
 def create_database():
-    connection = sqlite3.connect('test2.db')
+    connection = sqlite3.connect('aov.db')
     
     connection.execute("PRAGMA foreign_keys = ON")
     
