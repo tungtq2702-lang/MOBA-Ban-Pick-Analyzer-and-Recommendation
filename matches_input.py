@@ -31,6 +31,7 @@ def get_next_draft_event_id(cursor):
     return cursor.fetchone()[0]
 
 def get_hero_id(cursor, hero_name):
+    hero_name = (hero_name.replace("’", "'").strip())
     cursor.execute("""SELECT HeroID FROM Heroes_Table WHERE LOWER(HeroName) = LOWER(?)""", (hero_name,))
     result = cursor.fetchone()
     if result is None:
