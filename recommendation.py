@@ -99,16 +99,47 @@ def get_available_heroes(drafted_hero_ids, lane):
     return available_heroes
 
 def calculate_hero_strength_score(hero_id):
+    pick_rates = []
+    ban_rates = []
+    win_rates = []
+    
+    for hero in hero_stats:
+        pick_rates.append(hero[5])
+        ban_rates.append(hero[6])
+        win_rates.append(hero[7])
+        
+    min_pick_rate = min(pick_rates)
+    max_pick_rate = max(pick_rates)
+    min_ban_rate = min(ban_rates)
+    max_ban_rate = max(ban_rates)
+    min_win_rate = min(win_rates)
+    max_win_rate = max(win_rates)
+    
     for hero in hero_stats:
         if hero[0] == hero_id:
             pick_rate = hero[5]
             ban_rate = hero[6]
             win_rate = hero[7]
             
-            strength_score = (ban_rate*0.5 + pick_rate*0.3 + win_rate*0.2)
+            if max_pick_rate == min_pick_rate:
+                normalized_pick_rate = 0
+            else:
+                normalized_pick_rate = (pick_rate - min_pick_rate) / (max_pick_rate - min_pick_rate) * 100
+            
+            if max_ban_rate == min_ban_rate:
+                normalized_ban_rate = 0
+            else:
+                normalized_ban_rate = (ban_rate - min_ban_rate) / (max_ban_rate - min_ban_rate) * 100
+                
+            if max_win_rate == min_win_rate:
+                normalized_win_rate = 0
+            else:
+                normalized_win_rate = (win_rate - min_win_rate) / (max_win_rate - min_win_rate) * 100
+            
+            strength_score = (normalized_ban_rate*0.5 + normalized_pick_rate*0.3 + normalized_win_rate*0.2)
             
             return strength_score
-        
+    
     return 0
 
 def calculate_relationship_score(wins, games):
