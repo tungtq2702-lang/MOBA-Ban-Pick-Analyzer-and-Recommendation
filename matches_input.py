@@ -85,7 +85,7 @@ def collect_match():
             )
             draft_event_id += 1
             
-        cursor.execute("""INSERT INTO Matches_Table (MatchID, TournamentID, Winner, Date) VALUES (?, ?, ?, ?)""", (match_id, 1, winner, match_date))
+        cursor.execute("""INSERT INTO Matches_Table (MatchID, TournamentID, Winner, Date) VALUES (?, ?, ?, ?)""", (match_id, 2, winner, match_date))
         cursor.executemany("""INSERT INTO Draft_Events_Table (Draft_EventID, MatchID, HeroID, Side, Action, Draft_Order) VALUES (?, ?, ?, ?, ?, ?)""", draft_events)
         
         connection.commit()

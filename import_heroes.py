@@ -8,6 +8,7 @@ def import_heroes():
     connection = sqlite3.connect("aov.db")
     cursor = connection.cursor()
     
+    #cursor.execute("DELETE FROM Heroes_Table")
     cursor.executemany("""INSERT OR IGNORE INTO Heroes_Table (HeroID, HeroName, Lane) VALUES (?, ?, ?)""", heroes)
     
     connection.commit()
