@@ -1,9 +1,13 @@
 import tkinter as tk
 from tkinter import ttk
 import sqlite3
+import os
 
+from PIL import Image, ImageTk, ImageOps
 from recommendation import (get_draft_position, recommend_heroes_with_prediction)
 from matches_input import get_hero_id
+
+HERO_IMAGE_FOLDER = "hero_images"
 
 connection = sqlite3.connect("aov.db")
 cursor = connection.cursor()
@@ -62,6 +66,9 @@ def confirm_draft():
     hero_id = get_hero_id(cursor, hero_name)
     
     if hero_id is None:
+        return
+    
+    if hero_id in drafted_hero_ids:
         return
     
     if current_action == "Pick":
@@ -131,60 +138,148 @@ def analyze_draft():
     ).pack(side="left")
     
     for index, (hero_id, hero_name, score) in enumerate(recommendations, start=1):
-        recommendation_row = tk.Frame(recommendation_list_frame)
-        
-        recommendation_row.pack(fill="x", pady=2)
-        
-        rank_label = tk.Label(
-            recommendation_row, 
-            text=f"{index}.", 
-            font=("Arial", 14), 
-            width=4
+        recommendation_card = tk.Frame(
+            recommendation_list_frame, 
+            relief="solid", 
+            borderwidth=1, 
+            padx=10, 
+            pady=8
         )
         
+        recommendation_card.pack(
+            fill="x", 
+            pady=5, 
+            padx=5
+        )
+        
+        rank_label = tk.Label(
+            recommendation_card, 
+            text=f"#{index}", 
+            font=("Arial", 14, "bold"), 
+            width=4
+        )
         rank_label.pack(side="left")
         
         hero_label = tk.Label(
-            recommendation_row, 
+            recommendation_card, 
             text=hero_name, 
-            font=("Arial", 14), 
+            font=("Arial", 14, "bold"), 
             width=20, 
             anchor="w"
         )
-        
         hero_label.pack(side="left")
         
         score_label = tk.Label(
-            recommendation_row, 
+            recommendation_card, 
             text=f"{score}", 
             font=("Arial", 14), 
             width=10, 
             anchor="e"
         )
+        score_label.pack(side="right")
         
-        score_label.pack(side="left")
+def get_hero_image_path(hero_id):
+    for filename in os.listdir(HERO_IMAGE_FOLDER):
+        if filename.startswith(f"{hero_id}."):
+            return os.path.join(
+                HERO_IMAGE_FOLDER, 
+                filename
+            )
+    
+    return None
+
+def load_hero_image(hero_id, size=(80, 105)):
+    image_path = get_hero_image_path(hero_id)
+    
+    if image_path is None:
+        return None
+
+    image = Image.open(image_path).convert("RGB")
+    
+    image = ImageOps.fit(image, size, method=Image.Resampling.LANCZOS)
+    
+    return ImageTk.PhotoImage(image)
         
-def create_draft_slot(parent_frame, hero_name=None):
-    if hero_name is None:
-        display_name = ""
-    else:
-        display_name = hero_name
-        
-    slot = tk.Label(
-        parent_frame, 
-        text=display_name, 
-        width=12, 
-        height=2, 
-        relief="solid", 
+def create_draft_slot(parent_frame, hero_id=None, hero_name=None, is_ban=False):
+
+    slot_frame = tk.Frame(
+        parent_frame,
+        width=80,
+        height=135,
+        relief="solid",
         borderwidth=1
     )
-    
-    slot.pack(
-        side="left", 
-        padx=2
+
+    slot_frame.pack(
+        side="left",
+        padx=3
     )
-        
+
+    slot_frame.pack_propagate(False)
+
+    if hero_id is not None:
+
+        hero_image = load_hero_image(
+            hero_id,
+            size=(78, 105)
+        )
+
+        if hero_image is not None:
+
+            image_label = tk.Label(
+                slot_frame,
+                image=hero_image,
+                bd=0
+            )
+
+            image_label.pack(
+                side="top"
+            )
+
+            image_label.image = hero_image
+
+        name_frame = tk.Frame(
+            slot_frame,
+            height=28,
+            bg="black"
+        )
+
+        name_frame.pack(
+            side="bottom",
+            fill="x"
+        )
+
+        name_frame.pack_propagate(False)
+
+        name_label = tk.Label(
+            name_frame,
+            text=hero_name,
+            font=("Arial", 8, "bold"),
+            bg="black",
+            fg="white",
+            wraplength=76,
+            justify="center"
+        )
+
+        name_label.pack(
+            fill="both",
+            expand=True
+        )
+
+    else:
+
+        empty_label = tk.Label(
+            slot_frame,
+            text=""
+        )
+
+        empty_label.pack(
+            fill="both",
+            expand=True
+        )
+           
 def update_draft_board():
+
     for widget in blue_bans_frame.winfo_children():
         widget.destroy()
 
@@ -197,12 +292,14 @@ def update_draft_board():
     for widget in red_picks_frame.winfo_children():
         widget.destroy()
 
+
     mode = mode_combobox.get()
 
     blue_bans = []
     blue_picks = []
     red_bans = []
     red_picks = []
+
 
     for index, hero_name in enumerate(current_draft):
 
@@ -212,43 +309,87 @@ def update_draft_board():
         )
 
         if side == "Blue":
+
             if action == "Ban":
                 blue_bans.append(hero_name)
             else:
                 blue_picks.append(hero_name)
 
         else:
+
             if action == "Ban":
                 red_bans.append(hero_name)
             else:
                 red_picks.append(hero_name)
 
+
     for hero_name in blue_bans:
-        create_draft_slot(
-            blue_bans_frame,
-            "No Ban" if hero_name is None else hero_name
-        )
+        if hero_name is None:
+            create_draft_slot(
+                blue_bans_frame,
+                0,
+                "No Ban", 
+                True
+            )
+        else:
+            hero_id = get_hero_id(cursor, hero_name)
+    
+            create_draft_slot(
+                blue_bans_frame,
+                hero_id,
+                hero_name, 
+                True
+            )
 
     for _ in range(5 - len(blue_bans)):
         create_draft_slot(blue_bans_frame)
 
+
     for hero_name in blue_picks:
-        create_draft_slot(blue_picks_frame, hero_name)
+        hero_id = get_hero_id(cursor, hero_name)
+
+        create_draft_slot(
+            blue_picks_frame,
+            hero_id,
+            hero_name, 
+            False
+        )
 
     for _ in range(5 - len(blue_picks)):
         create_draft_slot(blue_picks_frame)
 
+
     for hero_name in red_bans:
-        create_draft_slot(
-            red_bans_frame,
-            "No Ban" if hero_name is None else hero_name
-        )
+        if hero_name is None:
+            create_draft_slot(
+                red_bans_frame,
+                0,
+                "No Ban", 
+                True
+            )
+        else:
+            hero_id = get_hero_id(cursor, hero_name)
+    
+            create_draft_slot(
+                red_bans_frame,
+                hero_id,
+                hero_name, 
+                True
+            )
 
     for _ in range(5 - len(red_bans)):
         create_draft_slot(red_bans_frame)
 
+
     for hero_name in red_picks:
-        create_draft_slot(red_picks_frame, hero_name)
+        hero_id = get_hero_id(cursor, hero_name)
+
+        create_draft_slot(
+            red_picks_frame,
+            hero_id,
+            hero_name, 
+            False
+        )
 
     for _ in range(5 - len(red_picks)):
         create_draft_slot(red_picks_frame)
@@ -311,53 +452,80 @@ mode_label = tk.Label(
     text="Mode:"
 )
 
-#Add mode selector
+# Draft Settings
+settings_frame = tk.Frame(main_frame, relief="solid", borderwidth=1)
+settings_frame.pack(pady=10)
+
+settings_title = tk.Label(
+    settings_frame,
+    text="Draft Settings",
+    font=("Arial", 14, "bold")
+)
+settings_title.pack(pady=(8, 5))
+
+settings_inputs_frame = tk.Frame(settings_frame)
+settings_inputs_frame.pack(pady=(0, 10))
+
+# Mode
+mode_frame = tk.Frame(settings_inputs_frame)
+mode_frame.pack(side="left", padx=15)
+
+mode_label = tk.Label(
+    mode_frame,
+    text="Mode",
+    font=("Arial", 11, "bold")
+)
 mode_label.pack()
 
 mode_combobox = ttk.Combobox(
-    main_frame, 
-    values=["Ranking", "Tournament"], 
-    state="readonly"
+    mode_frame,
+    values=["Ranking", "Tournament"],
+    state="readonly",
+    width=15
 )
-
-mode_combobox.pack(pady=5)
-
+mode_combobox.pack()
 mode_combobox.set("Ranking")
 
-#Add user's side
-side_label = tk.Label(
-    main_frame, 
-    text="Your Side:"
-)
 
+# Side
+side_frame = tk.Frame(settings_inputs_frame)
+side_frame.pack(side="left", padx=15)
+
+side_label = tk.Label(
+    side_frame,
+    text="Your Side",
+    font=("Arial", 11, "bold")
+)
 side_label.pack()
 
 side_combobox = ttk.Combobox(
-    main_frame, 
-    values = ["Blue", "Red"], 
-    state="readonly"
+    side_frame,
+    values=["Blue", "Red"],
+    state="readonly",
+    width=15
 )
-
-side_combobox.pack(pady=5)
-
+side_combobox.pack()
 side_combobox.set("Blue")
 
-#Add user's lane
-lane_label = tk.Label(
-    main_frame, 
-    text="Your Lane:"
-)
 
+# Lane
+lane_frame = tk.Frame(settings_inputs_frame)
+lane_frame.pack(side="left", padx=15)
+
+lane_label = tk.Label(
+    lane_frame,
+    text="Your Lane",
+    font=("Arial", 11, "bold")
+)
 lane_label.pack()
 
 lane_combobox = ttk.Combobox(
-    main_frame, 
-    values = ["DSL", "JUG", "MID", "ADL", "SUP"], 
-    state="readonly"
+    lane_frame,
+    values=["DSL", "JUG", "MID", "ADL", "SUP"],
+    state="readonly",
+    width=15
 )
-
-lane_combobox.pack(pady=5)
-
+lane_combobox.pack()
 lane_combobox.set("DSL")
 
 #Draft variables
@@ -372,132 +540,164 @@ enemy_bans = []
 all_heroes = get_all_heroes()
 hero_names = [hero[1] for hero in all_heroes]
 
-#Draft Area
-draft_controls_frame = tk.Frame(main_frame)
+#Draft workspace
 
-draft_controls_frame.pack(pady=20)
+draft_workspace_frame = tk.Frame(main_frame)
+draft_workspace_frame.pack(pady=(15, 25))
 
-draft_action_label = tk.Label(
-    draft_controls_frame, 
-    text="Blue Ban", 
-    font=("Arial", 18)
+draft_title = tk.Label(
+    draft_workspace_frame,
+    text="DRAFT",
+    font=("Arial", 18, "bold")
+)
+draft_title.pack(pady=(0, 15))
+
+
+draft_columns_frame = tk.Frame(draft_workspace_frame)
+draft_columns_frame.pack()
+
+
+##Blue team column
+
+blue_frame = tk.Frame(
+    draft_columns_frame,
+    width=400
+)
+blue_frame.pack(
+    side="left",
+    padx=20
 )
 
-draft_action_label.pack(pady=10)
-
-input_frame = tk.Frame(draft_controls_frame)
-
-input_frame.pack(pady=5)
-
-hero_combobox = ttk.Combobox(
-    input_frame, 
-    values=hero_names, 
-    width=30
-)
-
-hero_combobox.pack(side="left", padx=5)
-
-update_hero_list()
-
-confirm_button = tk.Button(
-    input_frame, 
-    text="Confirm", 
-    command=confirm_draft
-)
-
-confirm_button.pack(side="left", padx=5)
-
-analyze_button = tk.Button(
-    draft_controls_frame, 
-    text="ANALYZE", 
-    font=("Arial", 14), 
-    command=analyze_draft
-)
-
-analyze_button.pack(pady=15)
-
-#History Area -> Draft Board
-draft_board_frame = tk.Frame(main_frame)
-
-draft_board_frame.pack(pady=(10,15))
-
-draft_board_title = tk.Label(
-    draft_board_frame, 
-    text="Draft Board", 
-    font=("Arial", 18)
-)
-
-draft_board_title.pack(pady=(0,10))
-
-teams_frame = tk.Frame(draft_board_frame)
-
-teams_frame.pack()
-
-blue_frame = tk.Frame(teams_frame, width=450)
-blue_frame.pack(side="left", padx=20)
-
-red_frame = tk.Frame(teams_frame, width=450)
-red_frame.pack(side="left", padx=20)
 
 blue_label = tk.Label(
-    blue_frame, 
-    text="BLUE TEAM", 
-    font=("Arial", 15)
+    blue_frame,
+    text="BLUE TEAM",
+    font=("Arial", 15, "bold")
 )
+blue_label.pack(pady=(0, 10))
 
-blue_label.pack(pady=(0,10))
 
 blue_ban_label = tk.Label(
-    blue_frame, 
-    text="BANS", 
-    font=("Arial", 12)
+    blue_frame,
+    text="BANS",
+    font=("Arial", 11, "bold")
 )
-
 blue_ban_label.pack()
 
+
 blue_bans_frame = tk.Frame(blue_frame)
-blue_bans_frame.pack(pady=5)
+blue_bans_frame.pack(pady=8)
+
 
 blue_pick_label = tk.Label(
-    blue_frame, 
-    text="PICKS", 
-    font=("Arial", 12)
+    blue_frame,
+    text="PICKS",
+    font=("Arial", 11, "bold")
 )
+blue_pick_label.pack(pady=(10, 0))
 
-blue_pick_label.pack(pady=(10,0))
 
 blue_picks_frame = tk.Frame(blue_frame)
-blue_picks_frame.pack(pady=5)
+blue_picks_frame.pack(pady=8)
+
+
+## Center draft control
+
+draft_controls_frame = tk.Frame(
+    draft_columns_frame,
+    width=250
+)
+draft_controls_frame.pack(
+    side="left",
+    padx=25
+)
+
+
+draft_action_label = tk.Label(
+    draft_controls_frame,
+    text="Blue Ban",
+    font=("Arial", 18)
+)
+draft_action_label.pack(pady=10)
+
+
+input_frame = tk.Frame(draft_controls_frame)
+input_frame.pack(pady=5)
+
+
+hero_combobox = ttk.Combobox(
+    input_frame,
+    values=hero_names,
+    width=30
+)
+hero_combobox.pack(
+    side="left",
+    padx=5
+)
+
+
+confirm_button = tk.Button(
+    input_frame,
+    text="Confirm",
+    command=confirm_draft
+)
+confirm_button.pack(
+    side="left",
+    padx=5
+)
+
+
+analyze_button = tk.Button(
+    draft_controls_frame,
+    text="ANALYZE",
+    font=("Arial", 14),
+    command=analyze_draft
+)
+analyze_button.pack(pady=(15, 5))
+
+
+## Red team column
+
+red_frame = tk.Frame(
+    draft_columns_frame,
+    width=400
+)
+red_frame.pack(
+    side="left",
+    padx=20
+)
+
 
 red_label = tk.Label(
-    red_frame, 
-    text="RED TEAM", 
-    font=("Arial", 15)
+    red_frame,
+    text="RED TEAM",
+    font=("Arial", 15, "bold")
 )
+red_label.pack(pady=(0, 10))
 
-red_label.pack(pady=(0,10))
 
 red_ban_label = tk.Label(
-    red_frame, 
-    text="BANS", 
-    font=("Arial", 12)
+    red_frame,
+    text="BANS",
+    font=("Arial", 11, "bold")
 )
-
 red_ban_label.pack()
 
+
 red_bans_frame = tk.Frame(red_frame)
-red_bans_frame.pack(pady=5)
+red_bans_frame.pack(pady=8)
+
 
 red_pick_label = tk.Label(
-    red_frame, 
-    text="PICKS", 
-    font=("Arial", 12)
+    red_frame,
+    text="PICKS",
+    font=("Arial", 11, "bold")
 )
+red_pick_label.pack(pady=(10, 0))
 
-red_pick_label.pack(pady=(10,0))
 
 red_picks_frame = tk.Frame(red_frame)
-red_picks_frame.pack(pady=5)
+red_picks_frame.pack(pady=8)
 
 
 #Recommendation Area
@@ -512,7 +712,41 @@ recommendation_label = tk.Label(
 
 recommendation_label.pack(pady=10)
 
-recommendation_list_frame = tk.Frame(recommendation_frame)
-recommendation_list_frame.pack(pady=10)
+recommendation_container = tk.Frame(recommendation_frame)
+recommendation_container.pack(pady=10)
+
+recommendation_canvas = tk.Canvas(
+    recommendation_container, 
+    width=500, 
+    height=300
+)
+
+recommendation_scrollbar = tk.Scrollbar(
+    recommendation_container, 
+    orient="vertical", 
+    command=recommendation_canvas.yview
+)
+
+recommendation_list_frame = tk.Frame(recommendation_canvas)
+
+recommendation_list_frame.bind(
+    "<Configure>", 
+    lambda event: recommendation_canvas.configure(
+        scrollregion=recommendation_canvas.bbox("all")
+    )
+)
+
+recommendation_canvas.create_window(
+    (0, 0), 
+    window=recommendation_list_frame, 
+    anchor="nw"
+)
+
+recommendation_canvas.pack(side="left")
+
+recommendation_scrollbar.pack(side="right", fill="y")
+
+update_hero_list()
+update_draft_board()
 
 window.mainloop()

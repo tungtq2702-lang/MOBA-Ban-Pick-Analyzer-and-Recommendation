@@ -145,7 +145,7 @@ def calculate_hero_strength_score(hero_id):
 def calculate_relationship_score(wins, games):
     win_rate = wins / games * 100
     
-    return (wins*0.5 + win_rate*0.3 + games*0.2)
+    return (wins*0.25 + win_rate*0.4 + games*0.35)
 
 def calculate_direct_synergy_score(candidate_hero_id, ally_picks):
     total_score = 0
@@ -219,7 +219,7 @@ def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_h
         indirect_score = (calculate_indirect_synergy_score(hero_id, ally_picks))
         response_score = (calculate_response_score(hero_id, enemy_picks))
         
-        final_score = (strength_score*0.2 + direct_score*0.3 + indirect_score*0.2 + response_score*0.3)
+        final_score = 0.75*(0.35*direct_score + 0.20*indirect_score + 0.45*response_score) + 0.25*strength_score
         
         hero_scores.append((hero_id, hero_name, round(final_score, 2)))
     
@@ -295,8 +295,8 @@ def predict_future_draft(mode, current_draft, ally_picks, enemy_picks, drafted_h
                 
     return (predicted_ally_picks, predicted_enemy_picks)
 
-CURRENT_DRAFT_WEIGHT = random.uniform(0.60, 0.75)
-FUTURE_DRAFT_WEIGHT = 1 - CURRENT_DRAFT_WEIGHT
+CURRENT_DRAFT_WEIGHT = 0.70
+FUTURE_DRAFT_WEIGHT = 0.30
 
 def recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane, cursor):
     current_scores = generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane)
