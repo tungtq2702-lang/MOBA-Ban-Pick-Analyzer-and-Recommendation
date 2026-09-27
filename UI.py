@@ -1,10 +1,10 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 import sqlite3
 import os
 
 from PIL import Image, ImageTk, ImageOps
-from recommendation import (get_draft_position, recommend_heroes_with_prediction)
+from recommendation import (get_draft_position, recommend_heroes_with_prediction, get_recommendation_reasons)
 from matches_input import get_hero_id
 
 HERO_IMAGE_FOLDER = "hero_images"
@@ -98,85 +98,155 @@ def enter_confirm(event):
     confirm_draft()
 
 def analyze_draft():
-    mode = mode_combobox.get()
-    my_side = side_combobox.get()
-    my_lane = lane_combobox.get()
-    
-    recommendations = recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, my_lane, cursor)
-    
-    for widget in recommendation_list_frame.winfo_children():
-        widget.destroy()
+    try:
+        mode = mode_combobox.get()
+        my_side = side_combobox.get()
+        my_lane = lane_combobox.get()
         
-    header_frame = tk.Frame(recommendation_list_frame)
-    
-    header_frame.pack(
-        fill="x", 
-        pady=(0,5)
-    )
-    
-    tk.Label(
-        header_frame, 
-        text="#", 
-        font=("Arial", 11, "bold"), 
-        width=4
-    ).pack(side="left")
-    
-    tk.Label(
-        header_frame, 
-        text="Hero", 
-        font=("Arial", 11, "bold"), 
-        width=20, 
-        anchor="w"
-    ).pack(side="left")
-    
-    tk.Label(
-        header_frame, 
-        text="Score", 
-        font=("Arial", 11, "bold"), 
-        width=10, 
-        anchor="e"
-    ).pack(side="left")
-    
-    for index, (hero_id, hero_name, score) in enumerate(recommendations, start=1):
-        recommendation_card = tk.Frame(
-            recommendation_list_frame, 
-            relief="solid", 
-            borderwidth=1, 
-            padx=10, 
-            pady=8
-        )
+        recommendations = recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, my_lane, cursor)
         
-        recommendation_card.pack(
+        for widget in recommendation_list_frame.winfo_children():
+            widget.destroy()
+            
+        header_frame = tk.Frame(recommendation_list_frame)
+        
+        header_frame.pack(
             fill="x", 
-            pady=5, 
-            padx=5
+            pady=(0,5)
         )
         
-        rank_label = tk.Label(
-            recommendation_card, 
-            text=f"#{index}", 
-            font=("Arial", 14, "bold"), 
+        tk.Label(
+            header_frame, 
+            text="#", 
+            font=("Arial", 11, "bold"), 
             width=4
-        )
-        rank_label.pack(side="left")
+        ).pack(side="left")
         
-        hero_label = tk.Label(
-            recommendation_card, 
-            text=hero_name, 
-            font=("Arial", 14, "bold"), 
+        tk.Label(
+            header_frame, 
+            text="Hero", 
+            font=("Arial", 11, "bold"), 
             width=20, 
             anchor="w"
-        )
-        hero_label.pack(side="left")
+        ).pack(side="left")
         
-        score_label = tk.Label(
-            recommendation_card, 
-            text=f"{score}", 
-            font=("Arial", 14), 
+        tk.Label(
+            header_frame, 
+            text="Score", 
+            font=("Arial", 11, "bold"), 
             width=10, 
             anchor="e"
-        )
-        score_label.pack(side="right")
+        ).pack(side="left")
+        
+        for index, (hero_id, hero_name, score, current_score, future_score, current_data, future_data) in enumerate(recommendations, start=1):
+            reasoning = get_recommendation_reasons(hero_name, current_data, future_data)
+            
+            if not reasoning:
+                reasoning.append((0, "Limited historical draft evidence for this recommendation."))
+            
+            recommendation_card = tk.Frame(
+                recommendation_list_frame, 
+                relief="solid", 
+                borderwidth=1, 
+                padx=10, 
+                pady=8
+            )
+            
+            recommendation_card.pack(
+                fill="x", 
+                pady=5, 
+                padx=5
+            )
+            
+            top_frame = tk.Frame(recommendation_card)
+            
+            top_frame.pack(fill="x")
+            
+            rank_label = tk.Label(
+                top_frame, 
+                text=f"#{index}", 
+                font=("Arial", 14, "bold"), 
+                width=4
+            )
+            rank_label.pack(side="left")
+            
+            hero_image = load_hero_image(
+                hero_id, 
+                size=(55, 75)
+            )
+            
+            if hero_image is not None:
+                image_label = tk.Label(
+                    top_frame, 
+                    image=hero_image, 
+                    bd=0 
+                )
+                
+                image_label.pack(
+                    side="left", 
+                    padx=(5, 10)
+                )
+                
+                image_label.image = hero_image
+            
+            hero_info_frame = tk.Frame(top_frame)
+            
+            hero_info_frame.pack(
+                side="left", 
+                fill="x", 
+                expand=True
+            )
+            
+            hero_label = tk.Label(
+                hero_info_frame, 
+                text=hero_name, 
+                font=("Arial", 14, "bold"), 
+                anchor="w"
+            )
+            hero_label.pack(anchor="w")
+            
+            category_label = tk.Label(
+                hero_info_frame, 
+                text="Recommended Pick", 
+                font=("Arial", 10), 
+                anchor="w"
+            )
+            
+            category_label.pack(anchor="w")
+            
+            score_label = tk.Label(
+                top_frame, 
+                text=f"{score}", 
+                font=("Arial", 16, "bold"), 
+                width=7, 
+                anchor="e"
+            )
+            score_label.pack(side="right")
+            
+            reasoning_frame = tk.Frame(recommendation_card)
+            
+            reasoning_frame.pack(
+                fill="x", 
+                pady=(8, 0)
+            )
+            
+            for score, reason in reasoning:
+                reasoning_label = tk.Label(
+                    reasoning_frame, 
+                    text="• " + reason, 
+                    font=("Arial", 10), 
+                    anchor="w", 
+                    justify="left", 
+                    wraplength=430
+                )
+                
+                reasoning_label.pack(
+                    anchor="w", 
+                    pady=1
+                )
+                
+    except Exception as error:
+        messagebox.showerror("Analysis Error", str(error))
         
 def get_hero_image_path(hero_id):
     for filename in os.listdir(HERO_IMAGE_FOLDER):
@@ -357,9 +427,11 @@ def update_draft_board():
 
     for _ in range(5 - len(blue_picks)):
         create_draft_slot(blue_picks_frame)
+    
+    for _ in range(5 - len(red_bans)):
+        create_draft_slot(red_bans_frame)
 
-
-    for hero_name in red_bans:
+    for hero_name in reversed(red_bans):
         if hero_name is None:
             create_draft_slot(
                 red_bans_frame,
@@ -377,11 +449,10 @@ def update_draft_board():
                 True
             )
 
-    for _ in range(5 - len(red_bans)):
-        create_draft_slot(red_bans_frame)
+    for _ in range(5 - len(red_picks)):
+        create_draft_slot(red_picks_frame)
 
-
-    for hero_name in red_picks:
+    for hero_name in reversed(red_picks):
         hero_id = get_hero_id(cursor, hero_name)
 
         create_draft_slot(
@@ -390,9 +461,6 @@ def update_draft_board():
             hero_name, 
             False
         )
-
-    for _ in range(5 - len(red_picks)):
-        create_draft_slot(red_picks_frame)
         
 #Create window + Scroller
 window = tk.Tk()
@@ -436,6 +504,7 @@ scrollbar.pack(
 )
 
 window.title("Arena of Valor Draft Assistant")
+window.state("zoomed")
 window.geometry("1200x700")
 
 #Add title
@@ -736,10 +805,18 @@ recommendation_list_frame.bind(
     )
 )
 
-recommendation_canvas.create_window(
+recommendation_window = recommendation_canvas.create_window(
     (0, 0), 
     window=recommendation_list_frame, 
     anchor="nw"
+)
+
+recommendation_canvas.bind(
+    "<Configure>", 
+    lambda event: recommendation_canvas.itemconfig(
+        recommendation_window, 
+        width=event.width
+    )
 )
 
 recommendation_canvas.pack(side="left")

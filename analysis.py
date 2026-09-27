@@ -133,7 +133,7 @@ def build_ban_pick_synergy():
     
         for ban_hero in red_bans:
             for pick_hero in blue_picks:
-                pair = (ban_hero, pick_hero)
+                pair = tuple(sorted((ban_hero, pick_hero)))
                 
                 if pair not in ban_pick_synergy:
                     ban_pick_synergy[pair] = {
@@ -169,7 +169,7 @@ def build_ban_pick_synergy():
     
         for ban_hero in blue_bans:
             for pick_hero in red_picks:
-                pair = (ban_hero, pick_hero)
+                pair = tuple(sorted((ban_hero, pick_hero)))
                 
                 if pair not in ban_pick_synergy:
                     ban_pick_synergy[pair] = {
@@ -185,7 +185,45 @@ def build_ban_pick_synergy():
     connection.close()
     
     return ban_pick_synergy
+
+def build_ban_pick_response_stats():
+    connection = sqlite3.connect("aov.db")
+    cursor = connection.cursor()
     
+    ban_pick_response_stats = {}
+    
+    cursor.execute("""SELECT MatchID, Winner FROM Matches_Table""")
+    matches = cursor.fetchall()
+    
+    for match_id, winner in matches:
+        for side in ("Blue", "Red"):
+            cursor.execute("""SELECT HeroID FROM Draft_Events_Table WHERE MatchID = ? AND Side = ? AND Action = 'Ban'""", (match_id, side))
+            
+            bans = [row[0] for row in cursor.fetchall()]
+            
+            cursor.execute("""SELECT HeroID FROM Draft_Events_Table WHERE MatchID = ? AND Side = ? AND Action = 'Pick'""", (match_id, side))
+            
+            picks = [row[0] for row in cursor.fetchall()]
+            
+            for ban_hero in bans:
+                for pick_hero in picks:
+                    pair = (ban_hero, pick_hero)
+                    
+                    if pair not in ban_pick_response_stats:
+                        ban_pick_response_stats[pair] = {
+                            "games": 0, 
+                            "wins": 0
+                        }
+                        
+                        ban_pick_response_stats[pair]["games"] += 1
+                        
+                    if side == winner:
+                        ban_pick_response_stats[pair]["wins"] += 1
+                        
+    connection.close()
+    
+    return ban_pick_response_stats
+            
 DRAFT_RESPONSES = [
     (6, [5]), 
     (7, [5]), 
@@ -247,6 +285,7 @@ def build_draft_response_stats():
     
     return draft_response_stats
     
+
     
     
     
