@@ -51,7 +51,9 @@ def confirm_draft():
     
     if current_action == "Ban" and hero_name == "No Ban":
         current_draft.append(None)
+        draft_history.append((None, current_side, current_action, my_side))
         
+        clear_recommendations()
         update_draft_board()
         update_hero_list()
         
@@ -84,7 +86,9 @@ def confirm_draft():
     
     current_draft.append(hero_name)
     drafted_hero_ids.append(hero_id)
+    draft_history.append((hero_id, current_side, current_action, my_side))
     
+    clear_recommendations()
     update_draft_board()
     update_hero_list()
     
@@ -97,6 +101,66 @@ def confirm_draft():
 def enter_confirm(event):
     confirm_draft()
 
+def clear_recommendations():
+    global recommendations_displayed
+
+    for widget in recommendation_list_frame.winfo_children():
+        widget.destroy()
+
+    recommendation_canvas.configure(scrollregion=(0, 0, 0, 0))
+    recommendations_displayed = False
+
+def undo_last_draft_action():
+    if recommendations_displayed:
+        clear_recommendations()
+        return
+
+    if not current_draft:
+        return
+
+    hero_id, side, action, my_side = draft_history.pop()
+    current_draft.pop()
+
+    if hero_id is not None:
+        drafted_hero_ids.remove(hero_id)
+        target_list = {
+            ("Blue", "Pick", "Blue"): ally_picks,
+            ("Blue", "Pick", "Red"): enemy_picks,
+            ("Red", "Pick", "Blue"): enemy_picks,
+            ("Red", "Pick", "Red"): ally_picks,
+            ("Blue", "Ban", "Blue"): ally_bans,
+            ("Blue", "Ban", "Red"): enemy_bans,
+            ("Red", "Ban", "Blue"): enemy_bans,
+            ("Red", "Ban", "Red"): ally_bans,
+        }[(side, action, my_side)]
+        target_list.remove(hero_id)
+
+    clear_recommendations()
+    update_draft_board()
+    update_hero_list()
+    next_side, next_action = get_draft_position(mode_combobox.get(), current_draft)
+    draft_action_label.config(text=f"{next_side} {next_action}")
+
+def reset_draft():
+    if current_draft and not messagebox.askyesno(
+        "Reset Draft",
+        "Clear all picks and bans from the current draft?",
+    ):
+        return
+
+    current_draft.clear()
+    drafted_hero_ids.clear()
+    ally_picks.clear()
+    enemy_picks.clear()
+    ally_bans.clear()
+    enemy_bans.clear()
+    draft_history.clear()
+    clear_recommendations()
+    update_draft_board()
+    update_hero_list()
+    next_side, next_action = get_draft_position(mode_combobox.get(), current_draft)
+    draft_action_label.config(text=f"{next_side} {next_action}")
+
 def analyze_draft():
     mode = mode_combobox.get()
     my_side = side_combobox.get()
@@ -107,8 +171,7 @@ def analyze_draft():
     for hero_id, hero_name, score, current_score, future_score, current_data, future_data in recommendations:
         print(hero_name, score)
     
-    for widget in recommendation_list_frame.winfo_children():
-        widget.destroy()
+    clear_recommendations()
         
     header_frame = tk.Frame(recommendation_list_frame)
     
@@ -246,7 +309,10 @@ def analyze_draft():
                 anchor="w", 
                 pady=1
             )
-        
+
+    global recommendations_displayed
+    recommendations_displayed = True
+
 def get_hero_image_path(hero_id):
     for filename in os.listdir(HERO_IMAGE_FOLDER):
         if filename.startswith(f"{hero_id}."):
@@ -656,6 +722,8 @@ lane_combobox.set("DSL")
 #Draft variables
 current_draft = []
 drafted_hero_ids = []
+draft_history = []
+recommendations_displayed = False
 
 ally_picks = []
 enemy_picks = []
@@ -770,6 +838,23 @@ confirm_button.pack(
     side="left",
     padx=5
 )
+
+draft_history_buttons = tk.Frame(draft_controls_frame)
+draft_history_buttons.pack(pady=(5, 0))
+
+undo_button = tk.Button(
+    draft_history_buttons,
+    text="Undo",
+    command=undo_last_draft_action
+)
+undo_button.pack(side="left", padx=5)
+
+reset_button = tk.Button(
+    draft_history_buttons,
+    text="Reset Draft",
+    command=reset_draft
+)
+reset_button.pack(side="left", padx=5)
 
 
 analyze_button = tk.Button(
