@@ -98,155 +98,154 @@ def enter_confirm(event):
     confirm_draft()
 
 def analyze_draft():
-    try:
-        mode = mode_combobox.get()
-        my_side = side_combobox.get()
-        my_lane = lane_combobox.get()
+    mode = mode_combobox.get()
+    my_side = side_combobox.get()
+    my_lane = lane_combobox.get()
+    
+    recommendations = recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, my_lane, cursor)
+    
+    for hero_id, hero_name, score, current_score, future_score, current_data, future_data in recommendations:
+        print(hero_name, score)
+    
+    for widget in recommendation_list_frame.winfo_children():
+        widget.destroy()
         
-        recommendations = recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, my_lane, cursor)
+    header_frame = tk.Frame(recommendation_list_frame)
+    
+    header_frame.pack(
+        fill="x", 
+        pady=(0,5)
+    )
+    
+    tk.Label(
+        header_frame, 
+        text="#", 
+        font=("Arial", 11, "bold"), 
+        width=4
+    ).pack(side="left")
+    
+    tk.Label(
+        header_frame, 
+        text="Hero", 
+        font=("Arial", 11, "bold"), 
+        width=20, 
+        anchor="w"
+    ).pack(side="left")
+    
+    tk.Label(
+        header_frame, 
+        text="Score", 
+        font=("Arial", 11, "bold"), 
+        width=10, 
+        anchor="e"
+    ).pack(side="left")
+    
+    for index, (hero_id, hero_name, score, current_score, future_score, current_data, future_data) in enumerate(recommendations, start=1):
+        reasoning = get_recommendation_reasons(hero_name, current_data, future_data)
         
-        for widget in recommendation_list_frame.winfo_children():
-            widget.destroy()
-            
-        header_frame = tk.Frame(recommendation_list_frame)
+        if not reasoning:
+            reasoning.append((0, "Limited historical draft evidence for this recommendation."))
         
-        header_frame.pack(
-            fill="x", 
-            pady=(0,5)
+        recommendation_card = tk.Frame(
+            recommendation_list_frame, 
+            relief="solid", 
+            borderwidth=1, 
+            padx=10, 
+            pady=8
         )
         
-        tk.Label(
-            header_frame, 
-            text="#", 
-            font=("Arial", 11, "bold"), 
+        recommendation_card.pack(
+            fill="x", 
+            pady=5, 
+            padx=5
+        )
+        
+        top_frame = tk.Frame(recommendation_card)
+        
+        top_frame.pack(fill="x")
+        
+        rank_label = tk.Label(
+            top_frame, 
+            text=f"#{index}", 
+            font=("Arial", 14, "bold"), 
             width=4
-        ).pack(side="left")
+        )
+        rank_label.pack(side="left")
         
-        tk.Label(
-            header_frame, 
-            text="Hero", 
-            font=("Arial", 11, "bold"), 
-            width=20, 
-            anchor="w"
-        ).pack(side="left")
+        hero_image = load_hero_image(
+            hero_id, 
+            size=(55, 75)
+        )
         
-        tk.Label(
-            header_frame, 
-            text="Score", 
-            font=("Arial", 11, "bold"), 
-            width=10, 
-            anchor="e"
-        ).pack(side="left")
-        
-        for index, (hero_id, hero_name, score, current_score, future_score, current_data, future_data) in enumerate(recommendations, start=1):
-            reasoning = get_recommendation_reasons(hero_name, current_data, future_data)
-            
-            if not reasoning:
-                reasoning.append((0, "Limited historical draft evidence for this recommendation."))
-            
-            recommendation_card = tk.Frame(
-                recommendation_list_frame, 
-                relief="solid", 
-                borderwidth=1, 
-                padx=10, 
-                pady=8
-            )
-            
-            recommendation_card.pack(
-                fill="x", 
-                pady=5, 
-                padx=5
-            )
-            
-            top_frame = tk.Frame(recommendation_card)
-            
-            top_frame.pack(fill="x")
-            
-            rank_label = tk.Label(
+        if hero_image is not None:
+            image_label = tk.Label(
                 top_frame, 
-                text=f"#{index}", 
-                font=("Arial", 14, "bold"), 
-                width=4
-            )
-            rank_label.pack(side="left")
-            
-            hero_image = load_hero_image(
-                hero_id, 
-                size=(55, 75)
+                image=hero_image, 
+                bd=0 
             )
             
-            if hero_image is not None:
-                image_label = tk.Label(
-                    top_frame, 
-                    image=hero_image, 
-                    bd=0 
-                )
-                
-                image_label.pack(
-                    side="left", 
-                    padx=(5, 10)
-                )
-                
-                image_label.image = hero_image
-            
-            hero_info_frame = tk.Frame(top_frame)
-            
-            hero_info_frame.pack(
+            image_label.pack(
                 side="left", 
-                fill="x", 
-                expand=True
+                padx=(5, 10)
             )
             
-            hero_label = tk.Label(
-                hero_info_frame, 
-                text=hero_name, 
-                font=("Arial", 14, "bold"), 
-                anchor="w"
-            )
-            hero_label.pack(anchor="w")
-            
-            category_label = tk.Label(
-                hero_info_frame, 
-                text="Recommended Pick", 
+            image_label.image = hero_image
+        
+        hero_info_frame = tk.Frame(top_frame)
+        
+        hero_info_frame.pack(
+            side="left", 
+            fill="x", 
+            expand=True
+        )
+        
+        hero_label = tk.Label(
+            hero_info_frame, 
+            text=hero_name, 
+            font=("Arial", 14, "bold"), 
+            anchor="w"
+        )
+        hero_label.pack(anchor="w")
+        
+        category_label = tk.Label(
+            hero_info_frame, 
+            text="Recommended Pick", 
+            font=("Arial", 10), 
+            anchor="w"
+        )
+        
+        category_label.pack(anchor="w")
+        
+        score_label = tk.Label(
+            top_frame, 
+            text=f"{score}", 
+            font=("Arial", 16, "bold"), 
+            width=7, 
+            anchor="e"
+        )
+        score_label.pack(side="right")
+        
+        reasoning_frame = tk.Frame(recommendation_card)
+        
+        reasoning_frame.pack(
+            fill="x", 
+            pady=(8, 0)
+        )
+        
+        for score, reason in reasoning:
+            reasoning_label = tk.Label(
+                reasoning_frame, 
+                text="• " + reason, 
                 font=("Arial", 10), 
-                anchor="w"
+                anchor="w", 
+                justify="left", 
+                wraplength=430
             )
             
-            category_label.pack(anchor="w")
-            
-            score_label = tk.Label(
-                top_frame, 
-                text=f"{score}", 
-                font=("Arial", 16, "bold"), 
-                width=7, 
-                anchor="e"
+            reasoning_label.pack(
+                anchor="w", 
+                pady=1
             )
-            score_label.pack(side="right")
-            
-            reasoning_frame = tk.Frame(recommendation_card)
-            
-            reasoning_frame.pack(
-                fill="x", 
-                pady=(8, 0)
-            )
-            
-            for score, reason in reasoning:
-                reasoning_label = tk.Label(
-                    reasoning_frame, 
-                    text="• " + reason, 
-                    font=("Arial", 10), 
-                    anchor="w", 
-                    justify="left", 
-                    wraplength=430
-                )
-                
-                reasoning_label.pack(
-                    anchor="w", 
-                    pady=1
-                )
-                
-    except Exception as error:
-        messagebox.showerror("Analysis Error", str(error))
         
 def get_hero_image_path(hero_id):
     for filename in os.listdir(HERO_IMAGE_FOLDER):
@@ -461,16 +460,25 @@ def update_draft_board():
             hero_name, 
             False
         )
-        
+
 #Create window + Scroller
 window = tk.Tk()
 
 window.bind("<Return>", enter_confirm)
 
-canvas = tk.Canvas(window)
+background_frame = tk.Frame(window)
+background_frame.pack(fill="both", expand=True)
+
+canvas = tk.Canvas(background_frame, highlightthickness=0)
+
+canvas.pack(
+    side="left",
+    fill="both", 
+    expand=True
+)
 
 scrollbar = tk.Scrollbar(
-    window, 
+    background_frame, 
     orient="vertical", 
     command=canvas.yview
 )
@@ -490,16 +498,64 @@ canvas.create_window(
     anchor="nw"
 )
 
-canvas.configure(yscrollcommand=scrollbar.set)
+background_image = Image.open("background.png")
 
-canvas.pack(
-    side="left", 
-    fill="both", 
-    expand=True
+background_label = tk.Label(
+    main_frame,
+    bd=0
 )
 
+background_label.place(
+    x=0,
+    y=0,
+    relwidth=1,
+    relheight=1
+)
+
+background_label.lower()
+
+
+def resize_background(event):
+
+    width = event.width
+    height = event.height
+
+    if width <= 1 or height <= 1:
+        return
+
+    resized_image = ImageOps.fit(
+        background_image,
+        (width, height),
+        method=Image.Resampling.LANCZOS
+    )
+
+    background_photo = ImageTk.PhotoImage(
+        resized_image
+    )
+
+    background_label.config(
+        image=background_photo
+    )
+
+    background_label.image = background_photo
+
+
+def on_main_frame_configure(event):
+    resize_background(event)
+    canvas.configure(
+        scrollregion=canvas.bbox("all")
+    )
+
+
+main_frame.bind(
+    "<Configure>",
+    on_main_frame_configure
+)
+
+canvas.configure(yscrollcommand=scrollbar.set)
+
 scrollbar.pack(
-    side="right", 
+    side="right",
     fill="y"
 )
 

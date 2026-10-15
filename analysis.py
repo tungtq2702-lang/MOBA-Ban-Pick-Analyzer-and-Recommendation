@@ -1,293 +1,203 @@
 import sqlite3
 from itertools import combinations
 
-def get_heroes(cursor):
-    cursor.execute("""SELECT HeroID, HeroName FROM Heroes_Table""")
-    return cursor.fetchall()
 
-def get_pick_count(cursor, hero_id):
-    cursor.execute("""SELECT COUNT(*) FROM Draft_Events_Table WHERE HeroID = ? AND Action = 'Pick'""", (hero_id,))
-    return cursor.fetchone()[0]
-
-def get_ban_count(cursor, hero_id):
-    cursor.execute("""SELECT COUNT(*) FROM Draft_Events_Table WHERE HeroID = ? AND Action = 'Ban'""", (hero_id,))
-    return cursor.fetchone()[0]
-
-def get_win_count(cursor, hero_id):
-    cursor.execute("""
-        SELECT COUNT(*)
-        FROM Draft_Events_Table D
-        JOIN Matches_Table M
-            ON D.MatchID = M.MatchID
-        WHERE D.HeroID = ?
-        AND D.Action = 'Pick'
-        AND D.Side = M.Winner
-    """, (hero_id,))
-    
-    return cursor.fetchone()[0]
-
-def build_hero_stats():
-    connection = sqlite3.connect("aov.db")
-    cursor = connection.cursor()
-    
-    heroes = get_heroes(cursor)
-    hero_stats = []
-    total_matches = cursor.execute("""SELECT COUNT(*) FROM Matches_Table""").fetchone()[0]
-    
-    for hero_id, hero_name in heroes:
-        pick_count = get_pick_count(cursor, hero_id)
-        ban_count = get_ban_count(cursor, hero_id)
-        win_count = get_win_count(cursor, hero_id)
-        
-        if pick_count > 0:
-            win_rate = win_count / pick_count * 100
-        else:
-            win_rate = 0
-        
-        pick_rate = pick_count / (total_matches * 10) * 100
-        ban_rate = ban_count / (total_matches * 8) * 100
-        
-        hero_stats.append(
-            (
-                hero_id, 
-                hero_name, 
-                pick_count, 
-                ban_count, 
-                win_count, 
-                round(pick_rate, 2), 
-                round(ban_rate, 2), 
-                round(win_rate, 2)
-            )
-        )
-        
-    connection.close()
-    
-    return hero_stats
-
-def build_pick_pick_synergy():
-    connection = sqlite3.connect("aov.db")
-    cursor = connection.cursor()
-    
-    pick_pick_synergy = {}
-    
-    cursor.execute("""SELECT MatchID, Winner FROM Matches_Table""")
-    matches = cursor.fetchall()
-    
-    for match_id, winner in matches:
-        for side in ("Blue", "Red"):
-            cursor.execute("""
-                SELECT HeroID 
-                FROM Draft_Events_Table 
-                WHERE MatchID = ? 
-                AND Side = ? 
-                AND Action = 'Pick' 
-            """, (match_id, side))
-            
-            team = [row[0] for row in cursor.fetchall()]
-            
-            for pair in combinations(sorted(team), 2):
-                if pair not in pick_pick_synergy:
-                    pick_pick_synergy[pair] = {
-                        "games": 0, 
-                        "wins": 0
-                    }
-                pick_pick_synergy[pair]["games"] += 1
-                
-                if side == winner:
-                    pick_pick_synergy[pair]["wins"] += 1
-                
-    connection.close()
-    
-    return pick_pick_synergy
-
-def build_ban_pick_synergy():
-    connection = sqlite3.connect("aov.db")
-    cursor = connection.cursor()
-    
-    ban_pick_synergy = {}
-    
-    cursor.execute("""SELECT MatchID, Winner FROM Matches_Table""")
-    matches = cursor.fetchall()
-    
-    for match_id, winner in matches:
-        #Red_Ban, Blue_Pick
-        cursor.execute("""
-            SELECT HeroID 
-            FROM Draft_Events_Table 
-            WHERE MatchID = ? 
-            AND Side = 'Red' 
-            AND Action = 'Ban' 
-            AND Draft_Order IN (11, 13)
-        """, (match_id,))
-        red_bans = [row[0] for row in cursor.fetchall()]
-        
-        cursor.execute("""
-            SELECT HeroID 
-            FROM Draft_Events_Table 
-            WHERE MatchID = ? 
-            AND Side = 'Blue' 
-            AND Action = 'Pick' 
-            AND Draft_Order IN (5, 8, 9)
-        """, (match_id,))
-        blue_picks = [row[0] for row in cursor.fetchall()]
-    
-        for ban_hero in red_bans:
-            for pick_hero in blue_picks:
-                pair = tuple(sorted((ban_hero, pick_hero)))
-                
-                if pair not in ban_pick_synergy:
-                    ban_pick_synergy[pair] = {
-                        "games": 0, 
-                        "wins": 0
-                    }
-                
-                ban_pick_synergy[pair]["games"] += 1
-                
-                if winner == "Red":
-                    ban_pick_synergy[pair]["wins"] += 1
-        
-        #Blue_Ban, Red_Pick
-        cursor.execute("""
-            SELECT HeroID 
-            FROM Draft_Events_Table 
-            WHERE MatchID = ? 
-            AND Side = 'Blue' 
-            AND Action = 'Ban' 
-            AND Draft_Order IN (12, 14)
-        """, (match_id,))
-        blue_bans = [row[0] for row in cursor.fetchall()]
-        
-        cursor.execute("""
-            SELECT HeroID 
-            FROM Draft_Events_Table 
-            WHERE MatchID = ? 
-            AND Side = 'Red' 
-            AND Action = 'Pick' 
-            AND Draft_Order IN (6, 7, 10)
-        """, (match_id,))
-        red_picks = [row[0] for row in cursor.fetchall()]
-    
-        for ban_hero in blue_bans:
-            for pick_hero in red_picks:
-                pair = tuple(sorted((ban_hero, pick_hero)))
-                
-                if pair not in ban_pick_synergy:
-                    ban_pick_synergy[pair] = {
-                        "games": 0, 
-                        "wins": 0
-                    }
-                
-                ban_pick_synergy[pair]["games"] += 1
-                
-                if winner == "Blue":
-                    ban_pick_synergy[pair]["wins"] += 1
-    
-    connection.close()
-    
-    return ban_pick_synergy
-
-def build_ban_pick_response_stats():
-    connection = sqlite3.connect("aov.db")
-    cursor = connection.cursor()
-    
-    ban_pick_response_stats = {}
-    
-    cursor.execute("""SELECT MatchID, Winner FROM Matches_Table""")
-    matches = cursor.fetchall()
-    
-    for match_id, winner in matches:
-        for side in ("Blue", "Red"):
-            cursor.execute("""SELECT HeroID FROM Draft_Events_Table WHERE MatchID = ? AND Side = ? AND Action = 'Ban'""", (match_id, side))
-            
-            bans = [row[0] for row in cursor.fetchall()]
-            
-            cursor.execute("""SELECT HeroID FROM Draft_Events_Table WHERE MatchID = ? AND Side = ? AND Action = 'Pick'""", (match_id, side))
-            
-            picks = [row[0] for row in cursor.fetchall()]
-            
-            for ban_hero in bans:
-                for pick_hero in picks:
-                    pair = (ban_hero, pick_hero)
-                    
-                    if pair not in ban_pick_response_stats:
-                        ban_pick_response_stats[pair] = {
-                            "games": 0, 
-                            "wins": 0
-                        }
-                        
-                        ban_pick_response_stats[pair]["games"] += 1
-                        
-                    if side == winner:
-                        ban_pick_response_stats[pair]["wins"] += 1
-                        
-    connection.close()
-    
-    return ban_pick_response_stats
-            
 DRAFT_RESPONSES = [
-    (6, [5]), 
-    (7, [5]), 
-    
-    (8, [6, 7]), 
-    (9, [6, 7]), 
-    
-    (10, [5, 8, 9]), 
-    (15, [5, 8, 9]), 
-    
-    (16, [6, 7, 10, 15]), 
-    (17, [6, 7, 10, 15]), 
-    
-    (18, [5, 8, 9, 16, 17])
+    (6, [5]),
+    (7, [5]),
+    (8, [6, 7]),
+    (9, [6, 7]),
+    (10, [5, 8, 9]),
+    (15, [5, 8, 9]),
+    (16, [6, 7, 10, 15]),
+    (17, [6, 7, 10, 15]),
+    (18, [5, 8, 9, 16, 17]),
 ]
 
-def build_draft_response_stats():
-    connection = sqlite3.connect("aov.db")
-    cursor = connection.cursor()
-    
-    draft_response_stats = {}
-    
-    cursor.execute("""SELECT MatchID, Winner FROM Matches_Table""")
-    matches = cursor.fetchall()
-    
-    for match_id, winner in matches:
-        cursor.execute("""
-            SELECT Draft_Order, HeroID, Side 
-            FROM Draft_Events_Table 
-            WHERE MatchID = ? 
-            AND Action = 'Pick'
-            """, (match_id,))
-            
-        draft_data = {}
-        
-        for draft_order, hero_id, side in cursor.fetchall():
-            draft_data[draft_order] = (hero_id, side)
-        
-        for response_order, observed_orders in DRAFT_RESPONSES:
-            response_hero, response_side = draft_data[response_order]
-            
-            for observed_order in observed_orders:
-                observed_hero = draft_data[observed_order]
-                
-                pair = (response_hero, observed_hero)
-                
-                if pair not in draft_response_stats:
-                    draft_response_stats[pair] = {
-                        "games": 0, 
-                        "wins": 0
-                    }
-                
-                draft_response_stats[pair]["games"] += 1
-                
-                if response_side == winner:
-                    draft_response_stats[pair]["wins"] += 1
-                
-    connection.close()
-    
-    return draft_response_stats
-    
+TOURNAMENT_IDS = (2, 3)
 
-    
-    
-    
-    
-    
+
+def _increment_relationship(stats, pair, is_win):
+    relationship = stats.setdefault(pair, {"games": 0, "wins": 0})
+    relationship["games"] += 1
+    if is_win:
+        relationship["wins"] += 1
+
+
+def build_analysis_data():
+    connection = sqlite3.connect("aov.db")
+
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT HeroID, HeroName, Lane FROM Heroes_Table")
+        heroes = cursor.fetchall()
+
+        cursor.execute(
+            """
+            SELECT M.MatchID, M.Winner, D.HeroID, D.Side, D.Action, D.Draft_Order
+            FROM Matches_Table M
+            LEFT JOIN Draft_Events_Table D ON D.MatchID = M.MatchID
+            WHERE M.TournamentID IN (?, ?)
+            ORDER BY M.MatchID, D.Draft_Order
+            """,
+            TOURNAMENT_IDS,
+        )
+
+        matches = {}
+        for match_id, winner, hero_id, side, action, draft_order in cursor.fetchall():
+            match = matches.setdefault(
+                match_id,
+                {"winner": winner, "events": []},
+            )
+            if hero_id is not None:
+                match["events"].append((hero_id, side, action, draft_order))
+    finally:
+        connection.close()
+
+    hero_counts = {
+        hero_id: {"picks": 0, "bans": 0, "wins": 0}
+        for hero_id, _, _ in heroes
+    }
+    pick_pick_synergy = {}
+    ban_pick_synergy = {}
+    ban_pick_response_stats = {}
+    draft_response_stats = {}
+
+    for match in matches.values():
+        winner = match["winner"]
+        events_by_order = {}
+        picks_by_side = {"Blue": [], "Red": []}
+        bans_by_side = {"Blue": [], "Red": []}
+
+        for hero_id, side, action, draft_order in match["events"]:
+            counts = hero_counts.setdefault(
+                hero_id, {"picks": 0, "bans": 0, "wins": 0}
+            )
+            if action == "Pick":
+                counts["picks"] += 1
+                if side == winner:
+                    counts["wins"] += 1
+                picks_by_side[side].append(hero_id)
+                events_by_order[draft_order] = (hero_id, side)
+            elif action == "Ban":
+                counts["bans"] += 1
+                bans_by_side[side].append((hero_id, draft_order))
+
+        for side in ("Blue", "Red"):
+            for pair in combinations(sorted(picks_by_side[side]), 2):
+                _increment_relationship(pick_pick_synergy, pair, side == winner)
+
+        red_bans = [
+            hero_id
+            for hero_id, order in bans_by_side["Red"]
+            if order in (11, 13)
+        ]
+        blue_picks = [
+            hero_id
+            for hero_id, side, action, order in match["events"]
+            if side == "Blue" and action == "Pick" and order in (5, 8, 9)
+        ]
+        for ban_hero in red_bans:
+            for pick_hero in blue_picks:
+                _increment_relationship(
+                    ban_pick_synergy,
+                    tuple(sorted((ban_hero, pick_hero))),
+                    winner == "Red",
+                )
+
+        blue_bans = [
+            hero_id
+            for hero_id, order in bans_by_side["Blue"]
+            if order in (12, 14)
+        ]
+        red_picks = [
+            hero_id
+            for hero_id, side, action, order in match["events"]
+            if side == "Red" and action == "Pick" and order in (6, 7, 10)
+        ]
+        for ban_hero in blue_bans:
+            for pick_hero in red_picks:
+                _increment_relationship(
+                    ban_pick_synergy,
+                    tuple(sorted((ban_hero, pick_hero))),
+                    winner == "Blue",
+                )
+
+        for side in ("Blue", "Red"):
+            for ban_hero, _ in bans_by_side[side]:
+                for pick_hero in picks_by_side[side]:
+                    _increment_relationship(
+                        ban_pick_response_stats,
+                        (ban_hero, pick_hero),
+                        side == winner,
+                    )
+
+        for response_order, observed_orders in DRAFT_RESPONSES:
+            response = events_by_order.get(response_order)
+            if response is None:
+                continue
+            response_hero, response_side = response
+
+            for observed_order in observed_orders:
+                observed = events_by_order.get(observed_order)
+                if observed is None:
+                    continue
+                observed_hero, _ = observed
+                _increment_relationship(
+                    draft_response_stats,
+                    (response_hero, observed_hero),
+                    response_side == winner,
+                )
+
+    total_matches = len(matches)
+    hero_stats = []
+    for hero_id, hero_name, _ in heroes:
+        counts = hero_counts[hero_id]
+        pick_count = counts["picks"]
+        ban_count = counts["bans"]
+        win_count = counts["wins"]
+        pick_rate = pick_count / (total_matches * 10) * 100 if total_matches else 0
+        ban_rate = ban_count / (total_matches * 8) * 100 if total_matches else 0
+        win_rate = win_count / pick_count * 100 if pick_count else 0
+
+        hero_stats.append(
+            (
+                hero_id,
+                hero_name,
+                pick_count,
+                ban_count,
+                win_count,
+                round(pick_rate, 2),
+                round(ban_rate, 2),
+                round(win_rate, 2),
+            )
+        )
+
+    return {
+        "hero_stats": hero_stats,
+        "hero_lanes": {hero_id: lane for hero_id, _, lane in heroes},
+        "pick_pick_synergy": pick_pick_synergy,
+        "ban_pick_synergy": ban_pick_synergy,
+        "draft_response_stats": draft_response_stats,
+        "ban_pick_response_stats": ban_pick_response_stats,
+    }
+
+
+def build_hero_stats():
+    return build_analysis_data()["hero_stats"]
+
+
+def build_pick_pick_synergy():
+    return build_analysis_data()["pick_pick_synergy"]
+
+
+def build_ban_pick_synergy():
+    return build_analysis_data()["ban_pick_synergy"]
+
+
+def build_ban_pick_response_stats():
+    return build_analysis_data()["ban_pick_response_stats"]
+
+
+def build_draft_response_stats():
+    return build_analysis_data()["draft_response_stats"]

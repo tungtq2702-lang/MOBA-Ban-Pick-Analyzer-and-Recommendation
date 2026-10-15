@@ -1,11 +1,58 @@
-import sqlite3
-from analysis import (build_hero_stats, build_pick_pick_synergy, build_ban_pick_synergy, build_draft_response_stats, build_ban_pick_response_stats)
+_analysis_data = None
 
-hero_stats = build_hero_stats()
-pick_pick_synergy = build_pick_pick_synergy()
-ban_pick_synergy = build_ban_pick_synergy()
-draft_response_stats = build_draft_response_stats()
-ban_pick_response_stats = build_ban_pick_response_stats()
+
+def _get_analysis_data():
+    global _analysis_data
+
+    if _analysis_data is None:
+        from analysis import build_analysis_data
+
+        _analysis_data = build_analysis_data()
+        hero_stats = _analysis_data["hero_stats"]
+        rates = [(hero[5], hero[6], hero[7]) for hero in hero_stats]
+
+        if rates:
+            min_pick_rate = min(rate[0] for rate in rates)
+            max_pick_rate = max(rate[0] for rate in rates)
+            min_ban_rate = min(rate[1] for rate in rates)
+            max_ban_rate = max(rate[1] for rate in rates)
+            min_win_rate = min(rate[2] for rate in rates)
+            max_win_rate = max(rate[2] for rate in rates)
+        else:
+            min_pick_rate = max_pick_rate = 0
+            min_ban_rate = max_ban_rate = 0
+            min_win_rate = max_win_rate = 0
+
+        hero_strength_scores = {}
+        for hero_id, _, _, _, _, pick_rate, ban_rate, win_rate in hero_stats:
+            normalized_pick_rate = (
+                (pick_rate - min_pick_rate) / (max_pick_rate - min_pick_rate) * 100
+                if max_pick_rate != min_pick_rate
+                else 0
+            )
+            normalized_ban_rate = (
+                (ban_rate - min_ban_rate) / (max_ban_rate - min_ban_rate) * 100
+                if max_ban_rate != min_ban_rate
+                else 0
+            )
+            normalized_win_rate = (
+                (win_rate - min_win_rate) / (max_win_rate - min_win_rate) * 100
+                if max_win_rate != min_win_rate
+                else 0
+            )
+            hero_strength_scores[hero_id] = (
+                normalized_ban_rate * 0.5
+                + normalized_pick_rate * 0.3
+                + normalized_win_rate * 0.2
+            )
+
+        _analysis_data["hero_names"] = {
+            hero_id: hero_name
+            for hero_id, hero_name, *_ in hero_stats
+        }
+        _analysis_data["hero_strength_scores"] = hero_strength_scores
+
+    return _analysis_data
 
 TOURNAMENT_ORDER = [
     ("Blue", "Ban"),
@@ -62,25 +109,10 @@ RANKING_ORDER = [
 ]
 
 def get_hero_name(hero_id):
-    for hero in hero_stats:
-        if hero[0] == hero_id:
-            return hero[1]
-        
-    return None
+    return _get_analysis_data()["hero_names"].get(hero_id)
 
 def get_hero_lane(hero_id):
-    connection = sqlite3.connect("aov.db")
-    cursor = connection.cursor()
-    
-    cursor.execute("""SELECT Lane FROM Heroes_Table WHERE HeroID = ?""", (hero_id,))
-    result = cursor.fetchone()
-    
-    connection.close()
-    
-    if result:
-        return result[0]
-    
-    return None
+    return _get_analysis_data()["hero_lanes"].get(hero_id)
 
 def get_draft_position(mode, current_draft):
     if mode == "Tournament":
@@ -89,70 +121,39 @@ def get_draft_position(mode, current_draft):
     return RANKING_ORDER[len(current_draft)]
 
 def get_available_heroes(drafted_hero_ids, lane):
-    available_heroes = []
-    
-    connection = sqlite3.connect("aov.db")
-    cursor = connection.cursor()
-    
-    cursor.execute("""SELECT HeroID, HeroName FROM Heroes_Table WHERE Lane = ?""", (lane,))
-    heroes = cursor.fetchall()
-    
-    connection.close()
-    
-    for hero_id, hero_name in heroes:
-        if hero_id not in drafted_hero_ids:
-            available_heroes.append((hero_id, hero_name))
-        
-    return available_heroes
+    drafted_hero_ids = set(drafted_hero_ids)
+    data = _get_analysis_data()
+    return [
+        (hero_id, hero_name)
+        for hero_id, hero_name, *_ in data["hero_stats"]
+        if data["hero_lanes"].get(hero_id) == lane
+        and hero_id not in drafted_hero_ids
+    ]
 
 def calculate_hero_strength_score(hero_id):
-    pick_rates = []
-    ban_rates = []
-    win_rates = []
-    
-    for hero in hero_stats:
-        pick_rates.append(hero[5])
-        ban_rates.append(hero[6])
-        win_rates.append(hero[7])
-        
-    min_pick_rate = min(pick_rates)
-    max_pick_rate = max(pick_rates)
-    min_ban_rate = min(ban_rates)
-    max_ban_rate = max(ban_rates)
-    min_win_rate = min(win_rates)
-    max_win_rate = max(win_rates)
-    
-    for hero in hero_stats:
-        if hero[0] == hero_id:
-            pick_rate = hero[5]
-            ban_rate = hero[6]
-            win_rate = hero[7]
-            
-            if max_pick_rate == min_pick_rate:
-                normalized_pick_rate = 0
-            else:
-                normalized_pick_rate = (pick_rate - min_pick_rate) / (max_pick_rate - min_pick_rate) * 100
-            
-            if max_ban_rate == min_ban_rate:
-                normalized_ban_rate = 0
-            else:
-                normalized_ban_rate = (ban_rate - min_ban_rate) / (max_ban_rate - min_ban_rate) * 100
-                
-            if max_win_rate == min_win_rate:
-                normalized_win_rate = 0
-            else:
-                normalized_win_rate = (win_rate - min_win_rate) / (max_win_rate - min_win_rate) * 100
-            
-            strength_score = (normalized_ban_rate*0.5 + normalized_pick_rate*0.3 + normalized_win_rate*0.2)
-            
-            return strength_score
-    
-    return 0
+    return _get_analysis_data()["hero_strength_scores"].get(hero_id, 0)
 
 def calculate_relationship_score(wins, games):
     win_rate = wins / games * 100
     
     return (wins*0.25 + win_rate*0.4 + games*0.35)
+
+def calculate_directional_relationship_difference(relationship_data, pair):
+    forward = relationship_data.get(pair)
+    reverse = relationship_data.get((pair[1], pair[0]))
+
+    forward_score = (
+        calculate_relationship_score(forward["wins"], forward["games"])
+        if forward is not None
+        else 0
+    )
+    reverse_score = (
+        calculate_relationship_score(reverse["wins"], reverse["games"])
+        if reverse is not None
+        else 0
+    )
+
+    return forward_score - reverse_score
 
 
 def get_relationship_score_range (relationship_data):
@@ -199,6 +200,24 @@ def normalize_relationship_score(score, relationship_data):
     normalized_score = (lower_count / (len(all_scores) - 1)) * 100
     
     return normalized_score
+
+def normalize_counter_relationship_score(score, relationship_data):
+    directional_scores = [
+        calculate_directional_relationship_difference(relationship_data, pair)
+        for pair in relationship_data
+    ]
+
+    if not directional_scores:
+        return 50
+
+    if len(directional_scores) == 1:
+        return 50
+
+    lower_count = sum(
+        other_score < score
+        for other_score in directional_scores
+    )
+    return (lower_count / (len(directional_scores) - 1)) * 100
 
 def get_synergy_reason(candidate_name, other_name, score):
 
@@ -301,6 +320,7 @@ def get_ban_pick_counter_reason(candidate_name, other_name, score):
     )
 
 def calculate_direct_synergy_score(candidate_hero_id, ally_picks):
+    pick_pick_synergy = _get_analysis_data()["pick_pick_synergy"]
     total_score = 0
     pair_count = 0
     details = []
@@ -325,6 +345,7 @@ def calculate_direct_synergy_score(candidate_hero_id, ally_picks):
     return total_score / pair_count, details
 
 def calculate_indirect_synergy_score(candidate_hero_id, ally_picks):
+    ban_pick_synergy = _get_analysis_data()["ban_pick_synergy"]
     total_score = 0
     pair_count = 0
     details = []
@@ -349,22 +370,22 @@ def calculate_indirect_synergy_score(candidate_hero_id, ally_picks):
     return total_score / pair_count, details
 
 def calculate_response_score(candidate_hero_id, enemy_picks):
+    draft_response_stats = _get_analysis_data()["draft_response_stats"]
     total_score = 0
     pair_count = 0
     details = []
     
     for enemy_hero_id in enemy_picks:
         pair = (candidate_hero_id, enemy_hero_id)
-        
-        if pair in draft_response_stats:
-            games = draft_response_stats[pair]["games"]
-            wins = draft_response_stats[pair]["wins"]
-            
-            relationship_score = calculate_relationship_score(wins, games)
-            total_score += relationship_score
+        reverse_pair = (enemy_hero_id, candidate_hero_id)
+
+        if pair in draft_response_stats or reverse_pair in draft_response_stats:
+            relationship_difference = calculate_directional_relationship_difference(
+                draft_response_stats, pair
+            )
+            total_score += relationship_difference
             pair_count += 1
-            
-            details.append((enemy_hero_id, relationship_score))
+            details.append((enemy_hero_id, relationship_difference))
             
     if pair_count == 0:
         return 0, []
@@ -372,22 +393,22 @@ def calculate_response_score(candidate_hero_id, enemy_picks):
     return total_score / pair_count, details
 
 def calculate_ban_pick_response_score(candidate_hero_id, enemy_picks):
+    ban_pick_response_stats = _get_analysis_data()["ban_pick_response_stats"]
     total_score = 0
     pair_count = 0
     details = []
     
     for enemy_hero_id in enemy_picks:
         pair = (candidate_hero_id, enemy_hero_id)
-        
-        if pair in ban_pick_response_stats:
-            games = ban_pick_response_stats[pair]["games"]
-            wins = ban_pick_response_stats[pair]["wins"]
-            
-            relationship_score = calculate_relationship_score(wins, games)
-            total_score += relationship_score
+        reverse_pair = (enemy_hero_id, candidate_hero_id)
+
+        if pair in ban_pick_response_stats or reverse_pair in ban_pick_response_stats:
+            relationship_difference = calculate_directional_relationship_difference(
+                ban_pick_response_stats, pair
+            )
+            total_score += relationship_difference
             pair_count += 1
-            
-            details.append((enemy_hero_id, relationship_score))
+            details.append((enemy_hero_id, relationship_difference))
         
     if pair_count == 0:
         return 0, []
@@ -407,7 +428,7 @@ def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_h
         response_score, response_details = (calculate_response_score(hero_id, enemy_picks))
         ban_pick_response_score, ban_pick_response_details = (calculate_ban_pick_response_score(hero_id, enemy_picks))
         
-        final_score = 0.75*(0.30*direct_score + 0.15*indirect_score + 0.40*response_score + 0.15*ban_pick_response_score) + 0.25*strength_score
+        final_score = 0.70*(direct_score + response_score + 0.50*indirect_score + 0.05*ban_pick_response_score) + 1.1*strength_score
         
         hero_scores.append(
             (
@@ -425,7 +446,7 @@ def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_h
                 ban_pick_response_details
             )
         )
-    
+        
     return hero_scores
 
 def recommend_heroes(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane):
@@ -435,6 +456,7 @@ def recommend_heroes(mode, current_draft, ally_picks, enemy_picks, drafted_hero_
 
 def predict_future_draft(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, my_lane, cursor):
     ALL_LANES = ["DSL", "JUG", "MID", "ADL", "SUP"]
+    hero_lanes = _get_analysis_data()["hero_lanes"]
     
     predicted_ally_picks = []
     predicted_enemy_picks = []
@@ -443,13 +465,13 @@ def predict_future_draft(mode, current_draft, ally_picks, enemy_picks, drafted_h
     enemy_lanes = set()
     
     for hero_id in ally_picks:
-        lane = get_hero_lane(hero_id)
+        lane = hero_lanes.get(hero_id)
         
         if lane:
             ally_lanes.add(lane)
             
     for hero_id in enemy_picks:
-        lane = get_hero_lane(hero_id)
+        lane = hero_lanes.get(hero_id)
         
         if lane:
             enemy_lanes.add(lane)
@@ -498,8 +520,8 @@ def predict_future_draft(mode, current_draft, ally_picks, enemy_picks, drafted_h
                 
     return (predicted_ally_picks, predicted_enemy_picks)
 
-CURRENT_DRAFT_WEIGHT = 0.70
-FUTURE_DRAFT_WEIGHT = 0.30
+CURRENT_DRAFT_WEIGHT = 0.85
+FUTURE_DRAFT_WEIGHT = 0.15
 
 def recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane, cursor):
     current_scores = generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane)
@@ -562,7 +584,7 @@ def recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_pick
         
     final_scores.sort(key=lambda x: x[2], reverse=True)
         
-    return final_scores[:6]
+    return final_scores
 
 def get_recommendation_reasons(candidate_name, current_data, future_data):
     evidence = []
@@ -574,6 +596,7 @@ def get_recommendation_reasons(candidate_name, current_data, future_data):
     indirect_details = current_data[9]
     response_details = current_data[10]
     ban_pick_response_details = current_data[11]
+    analysis_data = _get_analysis_data()
     
     # Pick-Pick Synergy
     for hero_id, score in direct_details:
@@ -582,7 +605,9 @@ def get_recommendation_reasons(candidate_name, current_data, future_data):
         if other_name is None:
             continue
         
-        normalized_score = normalize_relationship_score(score, pick_pick_synergy)
+        normalized_score = normalize_relationship_score(
+            score, analysis_data["pick_pick_synergy"]
+        )
         
         reason = get_synergy_reason(candidate_name, other_name, normalized_score)
         
@@ -596,7 +621,9 @@ def get_recommendation_reasons(candidate_name, current_data, future_data):
         if other_name is None:
             continue
         
-        normalized_score = normalize_relationship_score(score, ban_pick_synergy)
+        normalized_score = normalize_relationship_score(
+            score, analysis_data["ban_pick_synergy"]
+        )
         
         reason = get_ban_pick_synergy_reason(candidate_name, other_name, normalized_score)
         
@@ -610,7 +637,9 @@ def get_recommendation_reasons(candidate_name, current_data, future_data):
         if other_name is None:
             continue
         
-        normalized_score = normalize_relationship_score(score, draft_response_stats)
+        normalized_score = normalize_counter_relationship_score(
+            score, analysis_data["draft_response_stats"]
+        )
         
         reason = get_counter_reason(candidate_name, other_name, normalized_score)
         
@@ -624,7 +653,9 @@ def get_recommendation_reasons(candidate_name, current_data, future_data):
         if other_name is None:
             continue
         
-        normalized_score = normalize_relationship_score(score, ban_pick_response_stats)
+        normalized_score = normalize_counter_relationship_score(
+            score, analysis_data["ban_pick_response_stats"]
+        )
         
         reason = get_ban_pick_counter_reason(candidate_name, other_name, normalized_score)
         
