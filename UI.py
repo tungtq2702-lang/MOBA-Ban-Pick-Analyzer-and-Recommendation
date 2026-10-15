@@ -179,7 +179,16 @@ def analyze_draft():
     my_side = side_combobox.get()
     my_lane = lane_combobox.get()
     
-    recommendations = recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, my_lane, cursor)
+    recommendations = recommend_heroes_with_prediction(
+        mode,
+        current_draft,
+        ally_picks,
+        enemy_picks,
+        drafted_hero_ids,
+        my_lane,
+        cursor,
+        my_side,
+    )
     
     for hero_id, hero_name, score, current_score, future_score, current_data, future_data in recommendations:
         print(hero_name, score)

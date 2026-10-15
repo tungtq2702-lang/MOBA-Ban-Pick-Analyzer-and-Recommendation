@@ -454,131 +454,195 @@ def recommend_heroes(mode, current_draft, ally_picks, enemy_picks, drafted_hero_
     hero_scores.sort(key=lambda x: x[2], reverse=True)
     return hero_scores[:6]
 
-def predict_future_draft(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, my_lane, cursor):
-    ALL_LANES = ["DSL", "JUG", "MID", "ADL", "SUP"]
+def _get_missing_lanes(picks, hero_lanes, excluded_lanes=()):
+    picked_lanes = {
+        hero_lanes[hero_id]
+        for hero_id in picks
+        if hero_id in hero_lanes and hero_lanes[hero_id]
+    }
+    return [
+        lane
+        for lane in ("DSL", "JUG", "MID", "ADL", "SUP")
+        if lane not in picked_lanes and lane not in excluded_lanes
+    ]
+
+
+def _recommend_next_team_pick(
+    mode,
+    current_draft,
+    ally_picks,
+    enemy_picks,
+    drafted_hero_ids,
+    lanes,
+):
+    best_recommendation = None
+
+    for lane in lanes:
+        recommendations = recommend_heroes(
+            mode,
+            current_draft,
+            ally_picks,
+            enemy_picks,
+            drafted_hero_ids,
+            lane,
+        )
+        if recommendations and (
+            best_recommendation is None
+            or recommendations[0][2] > best_recommendation[2]
+        ):
+            best_recommendation = recommendations[0]
+
+    return best_recommendation
+
+
+def predict_future_draft(
+    mode,
+    current_draft,
+    ally_picks,
+    enemy_picks,
+    drafted_hero_ids,
+    my_lane,
+    cursor,
+    my_side="Blue",
+    hypothetical_ally_pick=None,
+):
+    draft_order = TOURNAMENT_ORDER if mode == "Tournament" else RANKING_ORDER
+    if len(current_draft) >= len(draft_order):
+        return [], []
+
     hero_lanes = _get_analysis_data()["hero_lanes"]
-    
     predicted_ally_picks = []
     predicted_enemy_picks = []
-    
-    ally_lanes = set()
-    enemy_lanes = set()
-    
-    for hero_id in ally_picks:
-        lane = hero_lanes.get(hero_id)
-        
-        if lane:
-            ally_lanes.add(lane)
-            
-    for hero_id in enemy_picks:
-        lane = hero_lanes.get(hero_id)
-        
-        if lane:
-            enemy_lanes.add(lane)
-    
-    missing_ally_lanes = []
-    
-    for lane in ALL_LANES:
-        if lane not in ally_lanes and lane != my_lane:
-            missing_ally_lanes.append(lane)
-    
-    missing_enemy_lanes = []
-    
-    for lane  in ALL_LANES:
-        if lane not in enemy_lanes:
-            missing_enemy_lanes.append(lane)
-            
     simulated_ally_picks = ally_picks.copy()
     simulated_enemy_picks = enemy_picks.copy()
-    simulated_drafted_ids = drafted_hero_ids.copy()
-    
-    for lane in missing_ally_lanes:
-        recommendations = recommend_heroes(mode, current_draft, simulated_ally_picks, simulated_enemy_picks, simulated_drafted_ids, lane)
-        
-        if recommendations:
-            #hero_name = recommendations[0][0]
-            #hero_id = get_hero_id(cursor, hero_name)
-            hero_id = recommendations[0][0]
-            
-            if hero_id is not None:
+    simulated_drafted_ids = set(drafted_hero_ids)
+    ally_missing_lanes = _get_missing_lanes(ally_picks, hero_lanes)
+    ally_future_pick_count = sum(
+        side == my_side and action == "Pick"
+        for side, action in draft_order[len(current_draft):]
+    )
+    reserve_ally_pick = (
+        my_lane in ally_missing_lanes and ally_future_pick_count > 0
+    )
+    if (
+        hypothetical_ally_pick is not None
+        and my_lane in ally_missing_lanes
+        and ally_future_pick_count == 0
+    ):
+        simulated_ally_picks.append(hypothetical_ally_pick)
+        simulated_drafted_ids.add(hypothetical_ally_pick)
+
+    for index in range(len(current_draft), len(draft_order)):
+        side, action = draft_order[index]
+        if action != "Pick":
+            continue
+
+        if side == my_side:
+            if reserve_ally_pick:
+                if hypothetical_ally_pick is not None:
+                    simulated_ally_picks.append(hypothetical_ally_pick)
+                    simulated_drafted_ids.add(hypothetical_ally_pick)
+                reserve_ally_pick = False
+                continue
+
+            available_lanes = _get_missing_lanes(
+                simulated_ally_picks,
+                hero_lanes,
+                excluded_lanes=(my_lane,),
+            )
+            recommendation = _recommend_next_team_pick(
+                mode,
+                current_draft[:index],
+                simulated_ally_picks,
+                simulated_enemy_picks,
+                simulated_drafted_ids,
+                available_lanes,
+            )
+            if recommendation is not None:
+                hero_id = recommendation[0]
                 predicted_ally_picks.append(hero_id)
                 simulated_ally_picks.append(hero_id)
-                simulated_drafted_ids.append(hero_id)
-                
-    for lane in missing_enemy_lanes:
-        recommendations = recommend_heroes(mode, current_draft, simulated_enemy_picks, simulated_ally_picks, simulated_drafted_ids, lane)
-        
-        if recommendations:
-            #hero_name = recommendations[0][0]
-            #hero_id = get_hero_id(cursor, hero_name)
-            hero_id = recommendations[0][0]
-            
-            if hero_id is not None:
+                simulated_drafted_ids.add(hero_id)
+        else:
+            available_lanes = _get_missing_lanes(
+                simulated_enemy_picks,
+                hero_lanes,
+            )
+            recommendation = _recommend_next_team_pick(
+                mode,
+                current_draft[:index],
+                simulated_enemy_picks,
+                simulated_ally_picks,
+                simulated_drafted_ids,
+                available_lanes,
+            )
+            if recommendation is not None:
+                hero_id = recommendation[0]
                 predicted_enemy_picks.append(hero_id)
                 simulated_enemy_picks.append(hero_id)
-                simulated_drafted_ids.append(hero_id)
-                
-    return (predicted_ally_picks, predicted_enemy_picks)
+                simulated_drafted_ids.add(hero_id)
+
+    return predicted_ally_picks, predicted_enemy_picks
 
 CURRENT_DRAFT_WEIGHT = 0.85
 FUTURE_DRAFT_WEIGHT = 0.15
 
-def recommend_heroes_with_prediction(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane, cursor):
+def recommend_heroes_with_prediction(
+    mode,
+    current_draft,
+    ally_picks,
+    enemy_picks,
+    drafted_hero_ids,
+    lane,
+    cursor,
+    my_side="Blue",
+):
     current_scores = generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane)
-    
-    predicted_ally_picks, predicted_enemy_picks = (predict_future_draft(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane, cursor))
-    
-    future_ally_picks = (ally_picks + predicted_ally_picks)
-    future_enemy_picks = (enemy_picks + predicted_enemy_picks)
-    
-    future_scores = generate_hero_scores(mode, current_draft, future_ally_picks, future_enemy_picks, drafted_hero_ids, lane)
-    
-    merged_scores = {}
-    
-    for hero_data in current_scores:
-        hero_id = hero_data[0]
-        hero_name = hero_data[1]
-        score = hero_data[2]
-        
-        merged_scores[hero_id] = {
-            "hero_name": hero_name, 
-            "current_score": score, 
-            "current_data": hero_data, 
-            "future_score": 0, 
-            "future_data": None
-        }
-    
-    for hero_data in future_scores:
-        hero_id = hero_data[0]
-        hero_name = hero_data[1]
-        score = hero_data[2]
-        
-        if hero_id in merged_scores:
-            merged_scores[hero_id]["future_score"] = score
-            merged_scores[hero_id]["future_data"] = hero_data
-        else:
-            merged_scores[hero_id] = {
-                "hero_name": hero_name, 
-                "current_score": 0, 
-                "current_data": None, 
-                "future_score": score, 
-                "future_data": hero_data
-            }
-    
+
     final_scores = []
-    
-    for hero_id, data in merged_scores.items():
-        final_score = (data["current_score"]*CURRENT_DRAFT_WEIGHT + data["future_score"]*FUTURE_DRAFT_WEIGHT)
-        
+    for current_data in current_scores:
+        hero_id, hero_name, current_score = current_data[:3]
+        predicted_ally_picks, predicted_enemy_picks = predict_future_draft(
+            mode,
+            current_draft,
+            ally_picks,
+            enemy_picks,
+            drafted_hero_ids,
+            lane,
+            cursor,
+            my_side,
+            hypothetical_ally_pick=hero_id,
+        )
+        future_drafted_ids = set(drafted_hero_ids)
+        future_drafted_ids.update(predicted_ally_picks)
+        future_drafted_ids.update(predicted_enemy_picks)
+        future_scores = generate_hero_scores(
+            mode,
+            current_draft,
+            ally_picks + predicted_ally_picks,
+            enemy_picks + predicted_enemy_picks,
+            future_drafted_ids,
+            lane,
+        )
+        future_data = next(
+            (data for data in future_scores if data[0] == hero_id),
+            None,
+        )
+        future_score = future_data[2] if future_data is not None else 0
+        final_score = (
+            current_score * CURRENT_DRAFT_WEIGHT
+            + future_score * FUTURE_DRAFT_WEIGHT
+        )
+
         final_scores.append(
             (
                 hero_id, 
-                data["hero_name"], 
-                round(final_score, 2), 
-                round(data["current_score"], 2), 
-                round(data["future_score"], 2), 
-                data["current_data"], 
-                data["future_data"]
+                hero_name,
+                round(final_score, 2),
+                round(current_score, 2),
+                round(future_score, 2),
+                current_data,
+                future_data,
             )
         )
         
