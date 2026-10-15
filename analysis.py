@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date, timedelta
 from itertools import combinations
 
 
@@ -13,9 +14,6 @@ DRAFT_RESPONSES = [
     (17, [6, 7, 10, 15]),
     (18, [5, 8, 9, 16, 17]),
 ]
-
-TOURNAMENT_IDS = (2, 3)
-
 
 def _increment_relationship(stats, pair, is_win):
     relationship = stats.setdefault(pair, {"games": 0, "wins": 0})
@@ -32,15 +30,18 @@ def build_analysis_data():
         cursor.execute("SELECT HeroID, HeroName, Lane FROM Heroes_Table")
         heroes = cursor.fetchall()
 
+        today = date.today()
+        cutoff_date = today - timedelta(days=100)
         cursor.execute(
             """
             SELECT M.MatchID, M.Winner, D.HeroID, D.Side, D.Action, D.Draft_Order
             FROM Matches_Table M
             LEFT JOIN Draft_Events_Table D ON D.MatchID = M.MatchID
-            WHERE M.TournamentID IN (?, ?)
+            WHERE date(M.Date) >= date(?)
+                AND date(M.Date) <= date(?)
             ORDER BY M.MatchID, D.Draft_Order
             """,
-            TOURNAMENT_IDS,
+            (cutoff_date.isoformat(), today.isoformat()),
         )
 
         matches = {}
