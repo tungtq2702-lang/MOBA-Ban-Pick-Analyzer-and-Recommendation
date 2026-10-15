@@ -8,6 +8,19 @@ from recommendation import (get_draft_position, recommend_heroes_with_prediction
 from matches_input import get_hero_id
 
 HERO_IMAGE_FOLDER = "hero_images"
+COLORS = {
+    "background": "#06162F",
+    "panel": "#082653",
+    "panel_light": "#0B3264",
+    "panel_dark": "#041A3A",
+    "blue": "#17B7FF",
+    "blue_light": "#8BE3FF",
+    "red": "#FF4778",
+    "red_light": "#FF9BB5",
+    "gold": "#FFD27A",
+    "text": "#F3F8FF",
+    "muted": "#B4CAE5",
+}
 
 connection = sqlite3.connect("aov.db")
 cursor = connection.cursor()
@@ -173,7 +186,10 @@ def analyze_draft():
     
     clear_recommendations()
         
-    header_frame = tk.Frame(recommendation_list_frame)
+    header_frame = tk.Frame(
+        recommendation_list_frame,
+        bg=COLORS["panel_light"]
+    )
     
     header_frame.pack(
         fill="x", 
@@ -184,7 +200,9 @@ def analyze_draft():
         header_frame, 
         text="#", 
         font=("Arial", 11, "bold"), 
-        width=4
+        width=4,
+        bg=COLORS["panel_light"],
+        fg=COLORS["gold"]
     ).pack(side="left")
     
     tk.Label(
@@ -192,7 +210,9 @@ def analyze_draft():
         text="Hero", 
         font=("Arial", 11, "bold"), 
         width=20, 
-        anchor="w"
+        anchor="w",
+        bg=COLORS["panel_light"],
+        fg=COLORS["gold"]
     ).pack(side="left")
     
     tk.Label(
@@ -200,7 +220,9 @@ def analyze_draft():
         text="Score", 
         font=("Arial", 11, "bold"), 
         width=10, 
-        anchor="e"
+        anchor="e",
+        bg=COLORS["panel_light"],
+        fg=COLORS["gold"]
     ).pack(side="left")
     
     for index, (hero_id, hero_name, score, current_score, future_score, current_data, future_data) in enumerate(recommendations, start=1):
@@ -214,7 +236,10 @@ def analyze_draft():
             relief="solid", 
             borderwidth=1, 
             padx=10, 
-            pady=8
+            pady=8,
+            bg=COLORS["panel_dark"],
+            highlightbackground=COLORS["blue"],
+            highlightthickness=1
         )
         
         recommendation_card.pack(
@@ -223,7 +248,7 @@ def analyze_draft():
             padx=5
         )
         
-        top_frame = tk.Frame(recommendation_card)
+        top_frame = tk.Frame(recommendation_card, bg=COLORS["panel_dark"])
         
         top_frame.pack(fill="x")
         
@@ -231,7 +256,9 @@ def analyze_draft():
             top_frame, 
             text=f"#{index}", 
             font=("Arial", 14, "bold"), 
-            width=4
+            width=4,
+            bg=COLORS["panel_dark"],
+            fg=COLORS["gold"]
         )
         rank_label.pack(side="left")
         
@@ -244,7 +271,8 @@ def analyze_draft():
             image_label = tk.Label(
                 top_frame, 
                 image=hero_image, 
-                bd=0 
+                bd=0,
+                bg=COLORS["panel_dark"]
             )
             
             image_label.pack(
@@ -254,7 +282,7 @@ def analyze_draft():
             
             image_label.image = hero_image
         
-        hero_info_frame = tk.Frame(top_frame)
+        hero_info_frame = tk.Frame(top_frame, bg=COLORS["panel_dark"])
         
         hero_info_frame.pack(
             side="left", 
@@ -266,7 +294,9 @@ def analyze_draft():
             hero_info_frame, 
             text=hero_name, 
             font=("Arial", 14, "bold"), 
-            anchor="w"
+            anchor="w",
+            bg=COLORS["panel_dark"],
+            fg=COLORS["text"]
         )
         hero_label.pack(anchor="w")
         
@@ -274,7 +304,9 @@ def analyze_draft():
             hero_info_frame, 
             text="Recommended Pick", 
             font=("Arial", 10), 
-            anchor="w"
+            anchor="w",
+            bg=COLORS["panel_dark"],
+            fg=COLORS["blue_light"]
         )
         
         category_label.pack(anchor="w")
@@ -284,11 +316,13 @@ def analyze_draft():
             text=f"{score}", 
             font=("Arial", 16, "bold"), 
             width=7, 
-            anchor="e"
+            anchor="e",
+            bg=COLORS["panel_dark"],
+            fg=COLORS["gold"]
         )
         score_label.pack(side="right")
         
-        reasoning_frame = tk.Frame(recommendation_card)
+        reasoning_frame = tk.Frame(recommendation_card, bg=COLORS["panel_dark"])
         
         reasoning_frame.pack(
             fill="x", 
@@ -302,7 +336,9 @@ def analyze_draft():
                 font=("Arial", 10), 
                 anchor="w", 
                 justify="left", 
-                wraplength=430
+                wraplength=430,
+                bg=COLORS["panel_dark"],
+                fg=COLORS["muted"]
             )
             
             reasoning_label.pack(
@@ -323,24 +359,33 @@ def get_hero_image_path(hero_id):
     
     return None
 
-def load_hero_image(hero_id, size=(80, 105)):
+def load_hero_image(hero_id, size=(80, 105), is_ban=False):
     image_path = get_hero_image_path(hero_id)
     
     if image_path is None:
         return None
 
     image = Image.open(image_path).convert("RGB")
-    
     image = ImageOps.fit(image, size, method=Image.Resampling.LANCZOS)
+
+    if is_ban and hero_id != 0:
+        image = ImageOps.grayscale(image).convert("RGB")
     
     return ImageTk.PhotoImage(image)
         
 def create_draft_slot(parent_frame, hero_id=None, hero_name=None, is_ban=False):
+    is_blue_team = parent_frame in (blue_bans_frame, blue_picks_frame)
+    accent = COLORS["blue"] if is_blue_team else COLORS["red"]
+    slot_background = COLORS["panel_dark"] if is_blue_team else "#281B3B"
 
     slot_frame = tk.Frame(
         parent_frame,
-        width=80,
-        height=135,
+        width=68,
+        height=112,
+        bg=slot_background,
+        highlightbackground=accent,
+        highlightcolor=accent,
+        highlightthickness=1,
         relief="solid",
         borderwidth=1
     )
@@ -356,7 +401,8 @@ def create_draft_slot(parent_frame, hero_id=None, hero_name=None, is_ban=False):
 
         hero_image = load_hero_image(
             hero_id,
-            size=(78, 105)
+            size=(66, 84),
+            is_ban=is_ban
         )
 
         if hero_image is not None:
@@ -364,7 +410,8 @@ def create_draft_slot(parent_frame, hero_id=None, hero_name=None, is_ban=False):
             image_label = tk.Label(
                 slot_frame,
                 image=hero_image,
-                bd=0
+                bd=0,
+                bg=slot_background
             )
 
             image_label.pack(
@@ -375,8 +422,8 @@ def create_draft_slot(parent_frame, hero_id=None, hero_name=None, is_ban=False):
 
         name_frame = tk.Frame(
             slot_frame,
-            height=28,
-            bg="black"
+            height=26,
+            bg=COLORS["panel_dark"]
         )
 
         name_frame.pack(
@@ -390,9 +437,9 @@ def create_draft_slot(parent_frame, hero_id=None, hero_name=None, is_ban=False):
             name_frame,
             text=hero_name,
             font=("Arial", 8, "bold"),
-            bg="black",
-            fg="white",
-            wraplength=76,
+            bg=COLORS["panel_dark"],
+            fg=COLORS["text"],
+            wraplength=64,
             justify="center"
         )
 
@@ -405,7 +452,8 @@ def create_draft_slot(parent_frame, hero_id=None, hero_name=None, is_ban=False):
 
         empty_label = tk.Label(
             slot_frame,
-            text=""
+            text="",
+            bg=slot_background
         )
 
         empty_label.pack(
@@ -529,13 +577,40 @@ def update_draft_board():
 
 #Create window + Scroller
 window = tk.Tk()
+window.configure(bg=COLORS["background"])
 
 window.bind("<Return>", enter_confirm)
 
-background_frame = tk.Frame(window)
+style = ttk.Style(window)
+style.theme_use("clam")
+style.configure(
+    "Draft.TCombobox",
+    fieldbackground=COLORS["panel_dark"],
+    background=COLORS["panel_light"],
+    foreground=COLORS["text"],
+    arrowcolor=COLORS["blue_light"],
+    bordercolor=COLORS["blue"],
+    lightcolor=COLORS["blue"],
+    darkcolor=COLORS["panel_dark"],
+    padding=7,
+)
+style.map(
+    "Draft.TCombobox",
+    fieldbackground=[("readonly", COLORS["panel_dark"])],
+    foreground=[("readonly", COLORS["text"])],
+    selectbackground=[("readonly", COLORS["panel_dark"])],
+    selectforeground=[("readonly", COLORS["text"])],
+)
+
+background_frame = tk.Frame(window, bg=COLORS["background"])
 background_frame.pack(fill="both", expand=True)
 
-canvas = tk.Canvas(background_frame, highlightthickness=0)
+canvas = tk.Canvas(
+    background_frame,
+    bg=COLORS["background"],
+    highlightthickness=0,
+    borderwidth=0
+)
 
 canvas.pack(
     side="left",
@@ -546,10 +621,13 @@ canvas.pack(
 scrollbar = tk.Scrollbar(
     background_frame, 
     orient="vertical", 
-    command=canvas.yview
+    command=canvas.yview,
+    bg=COLORS["panel"],
+    troughcolor=COLORS["background"],
+    activebackground=COLORS["blue"]
 )
 
-main_frame = tk.Frame(canvas)
+main_frame = tk.Frame(canvas, bg=COLORS["background"])
 
 main_frame.bind(
     "<Configure>", 
@@ -558,7 +636,7 @@ main_frame.bind(
     )
 )
 
-canvas.create_window(
+main_window_id = canvas.create_window(
     (0, 0), 
     window=main_frame, 
     anchor="nw"
@@ -612,11 +690,15 @@ def on_main_frame_configure(event):
         scrollregion=canvas.bbox("all")
     )
 
+def on_canvas_configure(event):
+    canvas.itemconfigure(main_window_id, width=event.width)
+
 
 main_frame.bind(
     "<Configure>",
     on_main_frame_configure
 )
+canvas.bind("<Configure>", on_canvas_configure)
 
 canvas.configure(yscrollcommand=scrollbar.set)
 
@@ -627,16 +709,27 @@ scrollbar.pack(
 
 window.title("Arena of Valor Draft Assistant")
 window.state("zoomed")
-window.geometry("1200x700")
+window.geometry("1440x900")
 
 #Add title
+title_frame = tk.Frame(
+    main_frame,
+    bg=COLORS["background"],
+    highlightbackground=COLORS["gold"],
+    highlightcolor=COLORS["gold"],
+    highlightthickness=1
+)
+title_frame.pack(pady=(24, 18), ipadx=14, ipady=5)
+
 title_label = tk.Label(
-    main_frame, 
+    title_frame,
     text="Arena of Valor Draft Assistant", 
-    font=("Arial", 24)
+    font=("Arial", 30, "bold"),
+    bg=COLORS["background"],
+    fg=COLORS["gold"]
 )
 
-title_label.pack(pady=(20, 15))
+title_label.pack()
 
 mode_label = tk.Label(
     main_frame, 
@@ -644,27 +737,36 @@ mode_label = tk.Label(
 )
 
 # Draft Settings
-settings_frame = tk.Frame(main_frame, relief="solid", borderwidth=1)
-settings_frame.pack(pady=10)
+settings_frame = tk.Frame(main_frame, relief="flat", borderwidth=0)
+settings_frame.configure(
+    bg=COLORS["panel"],
+    highlightbackground=COLORS["blue"],
+    highlightthickness=2
+)
+settings_frame.pack(pady=12, ipadx=14, ipady=5)
 
 settings_title = tk.Label(
     settings_frame,
     text="Draft Settings",
-    font=("Arial", 14, "bold")
+    font=("Arial", 16, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["text"]
 )
 settings_title.pack(pady=(8, 5))
 
-settings_inputs_frame = tk.Frame(settings_frame)
+settings_inputs_frame = tk.Frame(settings_frame, bg=COLORS["panel"])
 settings_inputs_frame.pack(pady=(0, 10))
 
 # Mode
-mode_frame = tk.Frame(settings_inputs_frame)
+mode_frame = tk.Frame(settings_inputs_frame, bg=COLORS["panel"])
 mode_frame.pack(side="left", padx=15)
 
 mode_label = tk.Label(
     mode_frame,
     text="Mode",
-    font=("Arial", 11, "bold")
+    font=("Arial", 11, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["muted"]
 )
 mode_label.pack()
 
@@ -672,20 +774,23 @@ mode_combobox = ttk.Combobox(
     mode_frame,
     values=["Ranking", "Tournament"],
     state="readonly",
-    width=15
+    width=16,
+    style="Draft.TCombobox"
 )
 mode_combobox.pack()
 mode_combobox.set("Ranking")
 
 
 # Side
-side_frame = tk.Frame(settings_inputs_frame)
+side_frame = tk.Frame(settings_inputs_frame, bg=COLORS["panel"])
 side_frame.pack(side="left", padx=15)
 
 side_label = tk.Label(
     side_frame,
     text="Your Side",
-    font=("Arial", 11, "bold")
+    font=("Arial", 11, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["muted"]
 )
 side_label.pack()
 
@@ -693,20 +798,23 @@ side_combobox = ttk.Combobox(
     side_frame,
     values=["Blue", "Red"],
     state="readonly",
-    width=15
+    width=16,
+    style="Draft.TCombobox"
 )
 side_combobox.pack()
 side_combobox.set("Blue")
 
 
 # Lane
-lane_frame = tk.Frame(settings_inputs_frame)
+lane_frame = tk.Frame(settings_inputs_frame, bg=COLORS["panel"])
 lane_frame.pack(side="left", padx=15)
 
 lane_label = tk.Label(
     lane_frame,
     text="Your Lane",
-    font=("Arial", 11, "bold")
+    font=("Arial", 11, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["muted"]
 )
 lane_label.pack()
 
@@ -714,7 +822,8 @@ lane_combobox = ttk.Combobox(
     lane_frame,
     values=["DSL", "JUG", "MID", "ADL", "SUP"],
     state="readonly",
-    width=15
+    width=16,
+    style="Draft.TCombobox"
 )
 lane_combobox.pack()
 lane_combobox.set("DSL")
@@ -735,18 +844,26 @@ hero_names = [hero[1] for hero in all_heroes]
 
 #Draft workspace
 
-draft_workspace_frame = tk.Frame(main_frame)
-draft_workspace_frame.pack(pady=(15, 25))
+draft_workspace_frame = tk.Frame(
+    main_frame,
+    bg=COLORS["background"],
+    highlightbackground=COLORS["gold"],
+    highlightcolor=COLORS["gold"],
+    highlightthickness=1
+)
+draft_workspace_frame.pack(pady=(18, 25), fill="x", ipadx=8, ipady=6)
 
 draft_title = tk.Label(
     draft_workspace_frame,
     text="DRAFT",
-    font=("Arial", 18, "bold")
+    font=("Arial", 22, "bold"),
+    bg=COLORS["background"],
+    fg=COLORS["gold"]
 )
 draft_title.pack(pady=(0, 15))
 
 
-draft_columns_frame = tk.Frame(draft_workspace_frame)
+draft_columns_frame = tk.Frame(draft_workspace_frame, bg=COLORS["background"])
 draft_columns_frame.pack()
 
 
@@ -754,18 +871,27 @@ draft_columns_frame.pack()
 
 blue_frame = tk.Frame(
     draft_columns_frame,
-    width=400
+    width=440,
+    height=380,
+    bg=COLORS["panel"],
+    highlightbackground=COLORS["blue"],
+    highlightthickness=2
 )
 blue_frame.pack(
     side="left",
-    padx=20
+    padx=14,
+    ipadx=6,
+    ipady=10
 )
+blue_frame.pack_propagate(False)
 
 
 blue_label = tk.Label(
     blue_frame,
     text="BLUE TEAM",
-    font=("Arial", 15, "bold")
+    font=("Arial", 16, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["blue_light"]
 )
 blue_label.pack(pady=(0, 10))
 
@@ -773,24 +899,28 @@ blue_label.pack(pady=(0, 10))
 blue_ban_label = tk.Label(
     blue_frame,
     text="BANS",
-    font=("Arial", 11, "bold")
+    font=("Arial", 11, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["text"]
 )
 blue_ban_label.pack()
 
 
-blue_bans_frame = tk.Frame(blue_frame)
+blue_bans_frame = tk.Frame(blue_frame, bg=COLORS["panel"])
 blue_bans_frame.pack(pady=8)
 
 
 blue_pick_label = tk.Label(
     blue_frame,
     text="PICKS",
-    font=("Arial", 11, "bold")
+    font=("Arial", 11, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["text"]
 )
 blue_pick_label.pack(pady=(10, 0))
 
 
-blue_picks_frame = tk.Frame(blue_frame)
+blue_picks_frame = tk.Frame(blue_frame, bg=COLORS["panel"])
 blue_picks_frame.pack(pady=8)
 
 
@@ -798,30 +928,40 @@ blue_picks_frame.pack(pady=8)
 
 draft_controls_frame = tk.Frame(
     draft_columns_frame,
-    width=250
+    width=300,
+    height=300,
+    bg=COLORS["panel"],
+    highlightbackground=COLORS["blue"],
+    highlightthickness=2
 )
 draft_controls_frame.pack(
     side="left",
-    padx=25
+    padx=12,
+    ipadx=10,
+    ipady=18
 )
+draft_controls_frame.pack_propagate(False)
 
 
 draft_action_label = tk.Label(
     draft_controls_frame,
     text="Blue Ban",
-    font=("Arial", 18)
+    font=("Arial", 20, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["blue_light"]
 )
 draft_action_label.pack(pady=10)
 
 
-input_frame = tk.Frame(draft_controls_frame)
+input_frame = tk.Frame(draft_controls_frame, bg=COLORS["panel"])
 input_frame.pack(pady=5)
 
 
 hero_combobox = ttk.Combobox(
     input_frame,
     values=hero_names,
-    width=30
+    width=24,
+    style="Draft.TCombobox"
 )
 hero_combobox.pack(
     side="left",
@@ -832,27 +972,49 @@ hero_combobox.pack(
 confirm_button = tk.Button(
     input_frame,
     text="Confirm",
-    command=confirm_draft
+    command=confirm_draft,
+    bg=COLORS["blue"],
+    fg="white",
+    activebackground=COLORS["blue_light"],
+    activeforeground=COLORS["background"],
+    relief="flat",
+    padx=10,
+    pady=6,
+    font=("Arial", 10, "bold")
 )
 confirm_button.pack(
     side="left",
     padx=5
 )
 
-draft_history_buttons = tk.Frame(draft_controls_frame)
+draft_history_buttons = tk.Frame(draft_controls_frame, bg=COLORS["panel"])
 draft_history_buttons.pack(pady=(5, 0))
 
 undo_button = tk.Button(
     draft_history_buttons,
     text="Undo",
-    command=undo_last_draft_action
+    command=undo_last_draft_action,
+    bg=COLORS["panel_light"],
+    fg=COLORS["text"],
+    activebackground=COLORS["blue"],
+    activeforeground="white",
+    relief="flat",
+    padx=12,
+    pady=5
 )
 undo_button.pack(side="left", padx=5)
 
 reset_button = tk.Button(
     draft_history_buttons,
     text="Reset Draft",
-    command=reset_draft
+    command=reset_draft,
+    bg=COLORS["panel_light"],
+    fg=COLORS["text"],
+    activebackground=COLORS["red"],
+    activeforeground="white",
+    relief="flat",
+    padx=12,
+    pady=5
 )
 reset_button.pack(side="left", padx=5)
 
@@ -860,8 +1022,15 @@ reset_button.pack(side="left", padx=5)
 analyze_button = tk.Button(
     draft_controls_frame,
     text="ANALYZE",
-    font=("Arial", 14),
-    command=analyze_draft
+    font=("Arial", 15, "bold"),
+    command=analyze_draft,
+    bg=COLORS["gold"],
+    fg=COLORS["background"],
+    activebackground="#FFE6A8",
+    activeforeground=COLORS["background"],
+    relief="flat",
+    padx=26,
+    pady=10
 )
 analyze_button.pack(pady=(15, 5))
 
@@ -870,18 +1039,27 @@ analyze_button.pack(pady=(15, 5))
 
 red_frame = tk.Frame(
     draft_columns_frame,
-    width=400
+    width=440,
+    height=380,
+    bg=COLORS["panel"],
+    highlightbackground=COLORS["red"],
+    highlightthickness=2
 )
 red_frame.pack(
     side="left",
-    padx=20
+    padx=14,
+    ipadx=6,
+    ipady=10
 )
+red_frame.pack_propagate(False)
 
 
 red_label = tk.Label(
     red_frame,
     text="RED TEAM",
-    font=("Arial", 15, "bold")
+    font=("Arial", 16, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["red_light"]
 )
 red_label.pack(pady=(0, 10))
 
@@ -889,55 +1067,71 @@ red_label.pack(pady=(0, 10))
 red_ban_label = tk.Label(
     red_frame,
     text="BANS",
-    font=("Arial", 11, "bold")
+    font=("Arial", 11, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["text"]
 )
 red_ban_label.pack()
 
 
-red_bans_frame = tk.Frame(red_frame)
+red_bans_frame = tk.Frame(red_frame, bg=COLORS["panel"])
 red_bans_frame.pack(pady=8)
 
 
 red_pick_label = tk.Label(
     red_frame,
     text="PICKS",
-    font=("Arial", 11, "bold")
+    font=("Arial", 11, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["text"]
 )
 red_pick_label.pack(pady=(10, 0))
 
 
-red_picks_frame = tk.Frame(red_frame)
+red_picks_frame = tk.Frame(red_frame, bg=COLORS["panel"])
 red_picks_frame.pack(pady=8)
 
 
 #Recommendation Area
-recommendation_frame = tk.Frame(main_frame)
-recommendation_frame.pack(pady=(10,30))
+recommendation_frame = tk.Frame(
+    main_frame,
+    bg=COLORS["panel"],
+    highlightbackground=COLORS["gold"],
+    highlightthickness=2
+)
+recommendation_frame.pack(pady=(10, 30), ipadx=10, ipady=4)
 
 recommendation_label = tk.Label(
     recommendation_frame, 
     text="Recommendations", 
-    font=("Arial", 18)
+    font=("Arial", 20, "bold"),
+    bg=COLORS["panel"],
+    fg=COLORS["gold"]
 )
 
 recommendation_label.pack(pady=10)
 
-recommendation_container = tk.Frame(recommendation_frame)
+recommendation_container = tk.Frame(recommendation_frame, bg=COLORS["panel"])
 recommendation_container.pack(pady=10)
 
 recommendation_canvas = tk.Canvas(
     recommendation_container, 
     width=500, 
-    height=300
+    height=360,
+    bg=COLORS["panel"],
+    highlightthickness=0
 )
 
 recommendation_scrollbar = tk.Scrollbar(
     recommendation_container, 
     orient="vertical", 
-    command=recommendation_canvas.yview
+    command=recommendation_canvas.yview,
+    bg=COLORS["panel"],
+    troughcolor=COLORS["background"],
+    activebackground=COLORS["gold"]
 )
 
-recommendation_list_frame = tk.Frame(recommendation_canvas)
+recommendation_list_frame = tk.Frame(recommendation_canvas, bg=COLORS["panel"])
 
 recommendation_list_frame.bind(
     "<Configure>", 
