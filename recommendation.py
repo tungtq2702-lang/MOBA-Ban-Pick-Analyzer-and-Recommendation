@@ -416,8 +416,18 @@ def calculate_ban_pick_response_score(candidate_hero_id, enemy_picks):
     return total_score / pair_count, details   
     
 
+LANE_SCORE_WEIGHTS = {
+    "DSL": (0.45, 0.55),
+    "JUG": (0.65, 0.35),
+    "MID": (0.60, 0.40),
+    "ADL": (0.70, 0.30),
+    "SUP": (0.75, 0.25),
+}
+
+
 def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane):
     available_heroes = get_available_heroes(drafted_hero_ids, lane)
+    synergy_importance, counter_importance = LANE_SCORE_WEIGHTS[lane]
     
     hero_scores = []
     
@@ -428,7 +438,16 @@ def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_h
         response_score, response_details = (calculate_response_score(hero_id, enemy_picks))
         ban_pick_response_score, ban_pick_response_details = (calculate_ban_pick_response_score(hero_id, enemy_picks))
         
-        final_score = 0.70*(direct_score + response_score + 0.50*indirect_score + 0.05*ban_pick_response_score) + 1.1*strength_score
+        synergy_score = direct_score + 0.50 * indirect_score
+        counter_score = response_score + 0.05 * ban_pick_response_score
+        final_score = (
+            0.70
+            * (
+                synergy_importance * synergy_score
+                + counter_importance * counter_score
+            )
+            + 1.1 * strength_score
+        )
         
         hero_scores.append(
             (
@@ -584,8 +603,18 @@ def predict_future_draft(
 
     return predicted_ally_picks, predicted_enemy_picks
 
-CURRENT_DRAFT_WEIGHT = 0.85
-FUTURE_DRAFT_WEIGHT = 0.15
+SLOT_SCORE_WEIGHTS = {
+    1: (0.70, 0.30),
+    2: (0.75, 0.25),
+    3: (0.80, 0.20),
+    4: (0.85, 0.15),
+    5: (0.90, 0.10),
+}
+
+
+def get_draft_score_weights(slot):
+    slot = max(1, min(5, slot))
+    return SLOT_SCORE_WEIGHTS[slot]
 
 def recommend_heroes_with_prediction(
     mode,
@@ -598,6 +627,7 @@ def recommend_heroes_with_prediction(
     my_side="Blue",
 ):
     current_scores = generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane)
+    current_weight, future_weight = get_draft_score_weights(len(ally_picks) + 1)
 
     final_scores = []
     for current_data in current_scores:
@@ -630,8 +660,8 @@ def recommend_heroes_with_prediction(
         )
         future_score = future_data[2] if future_data is not None else 0
         final_score = (
-            current_score * CURRENT_DRAFT_WEIGHT
-            + future_score * FUTURE_DRAFT_WEIGHT
+            current_score * current_weight
+            + future_score * future_weight
         )
 
         final_scores.append(
