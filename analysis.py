@@ -15,11 +15,19 @@ DRAFT_RESPONSES = [
     (18, [5, 8, 9, 16, 17]),
 ]
 
-def _increment_relationship(stats, pair, is_win):
+RECENCY_HALF_LIFE_DAYS = 30
+
+
+def _get_recency_weight(match_date, today):
+    age_days = (today - date.fromisoformat(match_date)).days
+    return 0.5 ** (age_days / RECENCY_HALF_LIFE_DAYS)
+
+
+def _increment_relationship(stats, pair, is_win, weight):
     relationship = stats.setdefault(pair, {"games": 0, "wins": 0})
-    relationship["games"] += 1
+    relationship["games"] += weight
     if is_win:
-        relationship["wins"] += 1
+        relationship["wins"] += weight
 
 
 def build_analysis_data():
@@ -34,7 +42,7 @@ def build_analysis_data():
         cutoff_date = today - timedelta(days=100)
         cursor.execute(
             """
-            SELECT M.MatchID, M.Winner, D.HeroID, D.Side, D.Action, D.Draft_Order
+            SELECT M.MatchID, M.Winner, date(M.Date), D.HeroID, D.Side, D.Action, D.Draft_Order
             FROM Matches_Table M
             LEFT JOIN Draft_Events_Table D ON D.MatchID = M.MatchID
             WHERE date(M.Date) >= date(?)
@@ -45,10 +53,14 @@ def build_analysis_data():
         )
 
         matches = {}
-        for match_id, winner, hero_id, side, action, draft_order in cursor.fetchall():
+        for match_id, winner, match_date, hero_id, side, action, draft_order in cursor.fetchall():
             match = matches.setdefault(
                 match_id,
-                {"winner": winner, "events": []},
+                {
+                    "winner": winner,
+                    "weight": _get_recency_weight(match_date, today),
+                    "events": [],
+                },
             )
             if hero_id is not None:
                 match["events"].append((hero_id, side, action, draft_order))
@@ -66,6 +78,7 @@ def build_analysis_data():
 
     for match in matches.values():
         winner = match["winner"]
+        match_weight = match["weight"]
         events_by_order = {}
         picks_by_side = {"Blue": [], "Red": []}
         bans_by_side = {"Blue": [], "Red": []}
@@ -75,18 +88,20 @@ def build_analysis_data():
                 hero_id, {"picks": 0, "bans": 0, "wins": 0}
             )
             if action == "Pick":
-                counts["picks"] += 1
+                counts["picks"] += match_weight
                 if side == winner:
-                    counts["wins"] += 1
+                    counts["wins"] += match_weight
                 picks_by_side[side].append(hero_id)
                 events_by_order[draft_order] = (hero_id, side)
             elif action == "Ban":
-                counts["bans"] += 1
+                counts["bans"] += match_weight
                 bans_by_side[side].append((hero_id, draft_order))
 
         for side in ("Blue", "Red"):
             for pair in combinations(sorted(picks_by_side[side]), 2):
-                _increment_relationship(pick_pick_synergy, pair, side == winner)
+                _increment_relationship(
+                    pick_pick_synergy, pair, side == winner, match_weight
+                )
 
         red_bans = [
             hero_id
@@ -104,6 +119,7 @@ def build_analysis_data():
                     ban_pick_synergy,
                     tuple(sorted((ban_hero, pick_hero))),
                     winner == "Red",
+                    match_weight,
                 )
 
         blue_bans = [
@@ -122,6 +138,7 @@ def build_analysis_data():
                     ban_pick_synergy,
                     tuple(sorted((ban_hero, pick_hero))),
                     winner == "Blue",
+                    match_weight,
                 )
 
         for side in ("Blue", "Red"):
@@ -131,6 +148,7 @@ def build_analysis_data():
                         ban_pick_response_stats,
                         (ban_hero, pick_hero),
                         side == winner,
+                        match_weight,
                     )
 
         for response_order, observed_orders in DRAFT_RESPONSES:
@@ -148,9 +166,10 @@ def build_analysis_data():
                     draft_response_stats,
                     (response_hero, observed_hero),
                     response_side == winner,
+                    match_weight,
                 )
 
-    total_matches = len(matches)
+    total_matches = sum(match["weight"] for match in matches.values())
     hero_stats = []
     for hero_id, hero_name, _ in heroes:
         counts = hero_counts[hero_id]
