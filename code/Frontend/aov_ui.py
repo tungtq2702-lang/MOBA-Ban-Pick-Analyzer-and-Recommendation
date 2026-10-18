@@ -2,12 +2,24 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import sqlite3
 import os
+import sys
+from pathlib import Path
 
 from PIL import Image, ImageTk, ImageOps
+
+PROJECT_DIRECTORY = Path(__file__).resolve().parents[2]
+CODE_DIRECTORY = PROJECT_DIRECTORY / "code"
+for import_directory in (
+    CODE_DIRECTORY / "Backend",
+    CODE_DIRECTORY / "Create & Develop Database",
+):
+    sys.path.insert(0, str(import_directory))
+
 from recommendation import (get_draft_position, recommend_heroes_with_prediction, get_recommendation_reasons)
 from matches_input import get_hero_id
 
-HERO_IMAGE_FOLDER = "hero_images"
+DATABASE_PATH = PROJECT_DIRECTORY / "data" / "aov.db"
+HERO_IMAGE_FOLDER = PROJECT_DIRECTORY / "assets" / "hero_images"
 COLORS = {
     "background": "#06162F",
     "panel": "#082653",
@@ -22,11 +34,11 @@ COLORS = {
     "muted": "#B4CAE5",
 }
 
-connection = sqlite3.connect("aov.db")
+connection = sqlite3.connect(DATABASE_PATH)
 cursor = connection.cursor()
 
 def get_all_heroes():
-    connection = sqlite3.connect("aov.db")
+    connection = sqlite3.connect(DATABASE_PATH)
     cursor = connection.cursor()
     
     cursor.execute("""SELECT HeroID, HeroName FROM Heroes_Table ORDER BY HeroName""")
@@ -189,9 +201,6 @@ def analyze_draft():
         cursor,
         my_side,
     )
-    
-    for hero_id, hero_name, score, current_score, future_score, current_data, future_data in recommendations:
-        print(hero_name, score)
     
     clear_recommendations()
         
@@ -651,7 +660,9 @@ main_window_id = canvas.create_window(
     anchor="nw"
 )
 
-background_image = Image.open("background.png")
+background_image = Image.open(
+    PROJECT_DIRECTORY / "assets" / "background_images" / "background.png"
+)
 
 background_label = tk.Label(
     main_frame,

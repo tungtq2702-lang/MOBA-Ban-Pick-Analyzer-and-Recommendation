@@ -1,6 +1,8 @@
 import sqlite3
 from itertools import combinations
+from pathlib import Path
 
+DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "aov.db"
 
 DRAFT_RESPONSES = [
     (6, [5]),
@@ -22,7 +24,7 @@ def _increment_relationship(stats, pair, is_win, weight):
 
 
 def build_analysis_data():
-    connection = sqlite3.connect("aov.db")
+    connection = sqlite3.connect(DATABASE_PATH)
 
     try:
         cursor = connection.cursor()

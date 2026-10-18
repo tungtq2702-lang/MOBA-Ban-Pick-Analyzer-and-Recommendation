@@ -1,4 +1,7 @@
 import sqlite3
+from pathlib import Path
+
+DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "aov.db"
 
 #Draft Order
 DRAFT_ORDER = [
@@ -39,7 +42,7 @@ def get_hero_id(cursor, hero_name):
     return result[0]
 
 def collect_match():
-    connection = sqlite3.connect("aov.db")
+    connection = sqlite3.connect(DATABASE_PATH)
     connection.execute("PRAGMA foreign_keys = ON")
     cursor = connection.cursor()
     
