@@ -1,4 +1,5 @@
 _analysis_data = None
+SAMPLE_CONFIDENCE_PRIOR_GAMES = 5.0
 
 
 def _get_analysis_data():
@@ -24,7 +25,16 @@ def _get_analysis_data():
             min_win_rate = max_win_rate = 0
 
         hero_strength_scores = {}
-        for hero_id, _, _, _, _, pick_rate, ban_rate, win_rate in hero_stats:
+        for (
+            hero_id,
+            _,
+            pick_count,
+            _,
+            _,
+            pick_rate,
+            ban_rate,
+            win_rate,
+        ) in hero_stats:
             normalized_pick_rate = (
                 (pick_rate - min_pick_rate) / (max_pick_rate - min_pick_rate) * 100
                 if max_pick_rate != min_pick_rate
@@ -40,10 +50,16 @@ def _get_analysis_data():
                 if max_win_rate != min_win_rate
                 else 0
             )
+            win_rate_confidence = pick_count / (
+                pick_count + SAMPLE_CONFIDENCE_PRIOR_GAMES
+            )
+            reliable_win_rate_score = 50 + (
+                normalized_win_rate - 50
+            ) * win_rate_confidence
             hero_strength_scores[hero_id] = (
                 normalized_ban_rate * 0.5
                 + normalized_pick_rate * 0.3
-                + normalized_win_rate * 0.2
+                + reliable_win_rate_score * 0.2
             )
 
         _analysis_data["hero_names"] = {
@@ -133,10 +149,33 @@ def get_available_heroes(drafted_hero_ids, lane):
 def calculate_hero_strength_score(hero_id):
     return _get_analysis_data()["hero_strength_scores"].get(hero_id, 0)
 
+LOW_SAMPLE_MIN_GAMES = 5.0
+LOW_SAMPLE_MAX_GAMES = 7.0
+LOW_SAMPLE_MIN_CONFIDENCE = 0.5
+
+
 def calculate_relationship_score(wins, games):
     win_rate = wins / games * 100
-    
-    return (wins*0.25 + win_rate*0.4 + games*0.35)
+    raw_score = wins * 0.25 + win_rate * 0.4 + games * 0.35
+    confidence = games / (games + SAMPLE_CONFIDENCE_PRIOR_GAMES)
+
+    sample_band_confidence = max(
+        0,
+        min(
+            1,
+            games - LOW_SAMPLE_MIN_GAMES + 1,
+            LOW_SAMPLE_MAX_GAMES + 1 - games,
+        ),
+    )
+    if sample_band_confidence:
+        above_threshold = max(0, min(1, (win_rate - 50) / 50))
+        win_rate_confidence = (
+            LOW_SAMPLE_MIN_CONFIDENCE
+            + (1 - LOW_SAMPLE_MIN_CONFIDENCE) * above_threshold
+        )
+        confidence *= 1 - sample_band_confidence * (1 - win_rate_confidence)
+
+    return raw_score * confidence
 
 def calculate_directional_relationship_difference(relationship_data, pair):
     forward = relationship_data.get(pair)

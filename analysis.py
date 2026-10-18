@@ -1,5 +1,4 @@
 import sqlite3
-from datetime import date, timedelta
 from itertools import combinations
 
 
@@ -14,14 +13,6 @@ DRAFT_RESPONSES = [
     (17, [6, 7, 10, 15]),
     (18, [5, 8, 9, 16, 17]),
 ]
-
-RECENCY_HALF_LIFE_DAYS = 30
-
-
-def _get_recency_weight(match_date, today):
-    age_days = (today - date.fromisoformat(match_date)).days
-    return 0.5 ** (age_days / RECENCY_HALF_LIFE_DAYS)
-
 
 def _increment_relationship(stats, pair, is_win, weight):
     relationship = stats.setdefault(pair, {"games": 0, "wins": 0})
@@ -38,32 +29,47 @@ def build_analysis_data():
         cursor.execute("SELECT HeroID, HeroName, Lane FROM Heroes_Table")
         heroes = cursor.fetchall()
 
-        today = date.today()
-        cutoff_date = today - timedelta(days=100)
-        cursor.execute(
+        recent_tournaments = cursor.execute(
             """
-            SELECT M.MatchID, M.Winner, date(M.Date), D.HeroID, D.Side, D.Action, D.Draft_Order
-            FROM Matches_Table M
-            LEFT JOIN Draft_Events_Table D ON D.MatchID = M.MatchID
-            WHERE date(M.Date) >= date(?)
-                AND date(M.Date) <= date(?)
-            ORDER BY M.MatchID, D.Draft_Order
-            """,
-            (cutoff_date.isoformat(), today.isoformat()),
-        )
+            SELECT TournamentID, MAX(date(Date)) AS LatestMatchDate
+            FROM Matches_Table
+            GROUP BY TournamentID
+            ORDER BY LatestMatchDate DESC, TournamentID DESC
+            LIMIT 2
+            """
+        ).fetchall()
+        tournament_weights = {
+            tournament_id: 1.0 if index == 0 else 0.5
+            for index, (tournament_id, _) in enumerate(recent_tournaments)
+        }
 
         matches = {}
-        for match_id, winner, match_date, hero_id, side, action, draft_order in cursor.fetchall():
-            match = matches.setdefault(
-                match_id,
-                {
-                    "winner": winner,
-                    "weight": _get_recency_weight(match_date, today),
-                    "events": [],
-                },
+        if tournament_weights:
+            tournament_ids = tuple(tournament_weights)
+            placeholders = ", ".join("?" for _ in tournament_ids)
+            cursor.execute(
+                f"""
+                SELECT M.MatchID, M.Winner, M.TournamentID,
+                       D.HeroID, D.Side, D.Action, D.Draft_Order
+                FROM Matches_Table M
+                LEFT JOIN Draft_Events_Table D ON D.MatchID = M.MatchID
+                WHERE M.TournamentID IN ({placeholders})
+                ORDER BY M.MatchID, D.Draft_Order
+                """,
+                tournament_ids,
             )
-            if hero_id is not None:
-                match["events"].append((hero_id, side, action, draft_order))
+
+            for match_id, winner, tournament_id, hero_id, side, action, draft_order in cursor.fetchall():
+                match = matches.setdefault(
+                    match_id,
+                    {
+                        "winner": winner,
+                        "weight": tournament_weights[tournament_id],
+                        "events": [],
+                    },
+                )
+                if hero_id is not None:
+                    match["events"].append((hero_id, side, action, draft_order))
     finally:
         connection.close()
 
