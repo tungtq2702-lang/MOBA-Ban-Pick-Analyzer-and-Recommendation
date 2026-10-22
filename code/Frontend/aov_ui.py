@@ -15,7 +15,12 @@ for import_directory in (
 ):
     sys.path.insert(0, str(import_directory))
 
-from recommendation import (get_draft_position, recommend_heroes_with_prediction, get_recommendation_reasons)
+from recommendation import (
+    get_draft_position,
+    get_hero_tier,
+    recommend_heroes_with_prediction,
+    get_recommendation_reasons,
+)
 from matches_input import get_hero_id
 
 DATABASE_PATH = PROJECT_DIRECTORY / "data" / "aov.db"
@@ -308,15 +313,37 @@ def analyze_draft():
             expand=True
         )
         
+        hero_title_frame = tk.Frame(hero_info_frame, bg=COLORS["panel_dark"])
+        hero_title_frame.pack(anchor="w")
+
         hero_label = tk.Label(
-            hero_info_frame, 
+            hero_title_frame,
             text=hero_name, 
             font=("Arial", 14, "bold"), 
-            anchor="w",
             bg=COLORS["panel_dark"],
             fg=COLORS["text"]
         )
-        hero_label.pack(anchor="w")
+        hero_label.pack(side="left")
+
+        hero_tier = get_hero_tier(hero_id)
+        if hero_tier is not None:
+            tier_colors = (
+                COLORS["gold"],
+                COLORS["blue_light"],
+                COLORS["muted"],
+                COLORS["text"],
+                COLORS["muted"],
+            )
+            tier_label = tk.Label(
+                hero_title_frame,
+                text=f"Tier {hero_tier}",
+                font=("Arial", 9, "bold"),
+                bg=COLORS["panel_light"],
+                fg=tier_colors[hero_tier],
+                padx=5,
+                pady=1,
+            )
+            tier_label.pack(side="left", padx=(8, 0))
         
         category_label = tk.Label(
             hero_info_frame, 

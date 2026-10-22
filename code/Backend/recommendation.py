@@ -1,5 +1,60 @@
 _analysis_data = None
 SAMPLE_CONFIDENCE_PRIOR_GAMES = 5.0
+HERO_TIER_RATIOS = (16, 8, 41, 29)
+
+
+def _assign_hero_tiers(hero_strength_scores, appeared_hero_ids):
+    if not hero_strength_scores:
+        return {}
+
+    hero_tiers = {
+        hero_id: 4
+        for hero_id in hero_strength_scores
+        if hero_id not in appeared_hero_ids
+    }
+    ranked_heroes = sorted(
+        (
+            (hero_id, score)
+            for hero_id, score in hero_strength_scores.items()
+            if hero_id in appeared_hero_ids
+        ),
+        key=lambda item: (-item[1], item[0]),
+    )
+    if not ranked_heroes:
+        return hero_tiers
+
+    total_heroes = len(ranked_heroes)
+    total_ratio = sum(HERO_TIER_RATIOS)
+    tier_boundaries = []
+    cumulative_ratio = 0
+    for ratio in HERO_TIER_RATIOS[:-1]:
+        cumulative_ratio += ratio
+        tier_boundaries.append(total_heroes * cumulative_ratio / total_ratio)
+
+    rank_start = 0
+    while rank_start < total_heroes:
+        strength_score = ranked_heroes[rank_start][1]
+        rank_end = rank_start + 1
+        while (
+            rank_end < total_heroes
+            and ranked_heroes[rank_end][1] == strength_score
+        ):
+            rank_end += 1
+
+        group_midpoint = (rank_start + rank_end) / 2
+        tier = next(
+            (
+                tier_index
+                for tier_index, boundary in enumerate(tier_boundaries)
+                if group_midpoint < boundary
+            ),
+            len(HERO_TIER_RATIOS) - 1,
+        )
+        for hero_id, _ in ranked_heroes[rank_start:rank_end]:
+            hero_tiers[hero_id] = tier
+        rank_start = rank_end
+
+    return hero_tiers
 
 
 def _get_analysis_data():
@@ -67,6 +122,15 @@ def _get_analysis_data():
             for hero_id, hero_name, *_ in hero_stats
         }
         _analysis_data["hero_strength_scores"] = hero_strength_scores
+        appeared_hero_ids = {
+            hero_id
+            for hero_id, _, pick_count, ban_count, *_ in hero_stats
+            if pick_count > 0 or ban_count > 0
+        }
+        _analysis_data["hero_tiers"] = _assign_hero_tiers(
+            hero_strength_scores,
+            appeared_hero_ids,
+        )
 
     return _analysis_data
 
@@ -148,6 +212,11 @@ def get_available_heroes(drafted_hero_ids, lane):
 
 def calculate_hero_strength_score(hero_id):
     return _get_analysis_data()["hero_strength_scores"].get(hero_id, 0)
+
+
+def get_hero_tier(hero_id):
+    return _get_analysis_data()["hero_tiers"].get(hero_id)
+
 
 LOW_SAMPLE_MIN_GAMES = 5.0
 LOW_SAMPLE_MAX_GAMES = 7.0
