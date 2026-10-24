@@ -206,7 +206,11 @@ def get_available_heroes(drafted_hero_ids, lane):
     return [
         (hero_id, hero_name)
         for hero_id, hero_name, *_ in data["hero_stats"]
-        if data["hero_lanes"].get(hero_id) == lane
+        if (
+            lane == "All lane"
+            and data["hero_lanes"].get(hero_id) in LANE_SCORE_WEIGHTS
+            or data["hero_lanes"].get(hero_id) == lane
+        )
         and hero_id not in drafted_hero_ids
     ]
 
@@ -535,11 +539,16 @@ LANE_SCORE_WEIGHTS = {
 
 def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane):
     available_heroes = get_available_heroes(drafted_hero_ids, lane)
-    synergy_importance, counter_importance = LANE_SCORE_WEIGHTS[lane]
     
     hero_scores = []
     
     for hero_id, hero_name in available_heroes:
+        candidate_lane = (
+            _get_analysis_data()["hero_lanes"][hero_id]
+            if lane == "All lane"
+            else lane
+        )
+        synergy_importance, counter_importance = LANE_SCORE_WEIGHTS[candidate_lane]
         strength_score = (calculate_hero_strength_score(hero_id))
         direct_score, direct_details = (calculate_direct_synergy_score(hero_id, ally_picks))
         indirect_score, indirect_details = (calculate_indirect_synergy_score(hero_id, ally_picks))
@@ -740,13 +749,18 @@ def recommend_heroes_with_prediction(
     final_scores = []
     for current_data in current_scores:
         hero_id, hero_name, current_score = current_data[:3]
+        candidate_lane = (
+            get_hero_lane(hero_id)
+            if lane == "All lane"
+            else lane
+        )
         predicted_ally_picks, predicted_enemy_picks = predict_future_draft(
             mode,
             current_draft,
             ally_picks,
             enemy_picks,
             drafted_hero_ids,
-            lane,
+            candidate_lane,
             cursor,
             my_side,
             hypothetical_ally_pick=hero_id,
@@ -760,7 +774,7 @@ def recommend_heroes_with_prediction(
             ally_picks + predicted_ally_picks,
             enemy_picks + predicted_enemy_picks,
             future_drafted_ids,
-            lane,
+            candidate_lane,
         )
         future_data = next(
             (data for data in future_scores if data[0] == hero_id),
