@@ -57,6 +57,16 @@ def _assign_hero_tiers(hero_strength_scores, appeared_hero_ids):
     return hero_tiers
 
 
+def _adjust_positive_strength_for_pick_confidence(strength_score, pick_count):
+    if strength_score <= 50:
+        return strength_score
+
+    pick_confidence = pick_count / (
+        pick_count + SAMPLE_CONFIDENCE_PRIOR_GAMES
+    )
+    return 50 + (strength_score - 50) * pick_confidence
+
+
 def _get_analysis_data():
     global _analysis_data
 
@@ -111,10 +121,16 @@ def _get_analysis_data():
             reliable_win_rate_score = 50 + (
                 normalized_win_rate - 50
             ) * win_rate_confidence
-            hero_strength_scores[hero_id] = (
+            strength_score = (
                 normalized_ban_rate * 0.5
                 + normalized_pick_rate * 0.3
                 + reliable_win_rate_score * 0.2
+            )
+            hero_strength_scores[hero_id] = (
+                _adjust_positive_strength_for_pick_confidence(
+                    strength_score,
+                    pick_count,
+                )
             )
 
         _analysis_data["hero_names"] = {
