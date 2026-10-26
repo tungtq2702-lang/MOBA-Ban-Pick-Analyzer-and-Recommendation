@@ -867,7 +867,7 @@ lane_label.pack()
 
 lane_combobox = ttk.Combobox(
     lane_frame,
-    values=["All lane", "DSL", "JUG", "MID", "ADL", "SUP"],
+    values=["DSL", "JUG", "MID", "ADL", "SUP"],
     state="readonly",
     width=16,
     style="Draft.TCombobox"

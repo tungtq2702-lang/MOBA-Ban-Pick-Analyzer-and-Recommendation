@@ -1,9 +1,9 @@
 _analysis_data = None
 SAMPLE_CONFIDENCE_PRIOR_GAMES = 5.0
-HERO_TIER_RATIOS = (16, 8, 41, 29)
+HERO_TIER_RATIOS = (14, 10, 41, 30)
 
 
-def _assign_hero_tiers(hero_strength_scores, appeared_hero_ids):
+def _assign_hero_tiers(hero_strength_scores, appeared_hero_ids, hero_lanes):
     if not hero_strength_scores:
         return {}
 
@@ -12,47 +12,41 @@ def _assign_hero_tiers(hero_strength_scores, appeared_hero_ids):
         for hero_id in hero_strength_scores
         if hero_id not in appeared_hero_ids
     }
-    ranked_heroes = sorted(
-        (
-            (hero_id, score)
-            for hero_id, score in hero_strength_scores.items()
-            if hero_id in appeared_hero_ids
-        ),
-        key=lambda item: (-item[1], item[0]),
-    )
-    if not ranked_heroes:
-        return hero_tiers
+    heroes_by_lane = {}
+    for hero_id, score in hero_strength_scores.items():
+        if hero_id in appeared_hero_ids:
+            lane = hero_lanes.get(hero_id)
+            heroes_by_lane.setdefault(lane, []).append((hero_id, score))
 
-    total_heroes = len(ranked_heroes)
-    total_ratio = sum(HERO_TIER_RATIOS)
-    tier_boundaries = []
-    cumulative_ratio = 0
-    for ratio in HERO_TIER_RATIOS[:-1]:
-        cumulative_ratio += ratio
-        tier_boundaries.append(total_heroes * cumulative_ratio / total_ratio)
-
-    rank_start = 0
-    while rank_start < total_heroes:
-        strength_score = ranked_heroes[rank_start][1]
-        rank_end = rank_start + 1
-        while (
-            rank_end < total_heroes
-            and ranked_heroes[rank_end][1] == strength_score
-        ):
-            rank_end += 1
-
-        group_midpoint = (rank_start + rank_end) / 2
-        tier = next(
-            (
-                tier_index
-                for tier_index, boundary in enumerate(tier_boundaries)
-                if group_midpoint < boundary
-            ),
-            len(HERO_TIER_RATIOS) - 1,
+    for lane_heroes in heroes_by_lane.values():
+        ranked_heroes = sorted(
+            lane_heroes,
+            key=lambda item: (-item[1], item[0]),
         )
-        for hero_id, _ in ranked_heroes[rank_start:rank_end]:
-            hero_tiers[hero_id] = tier
-        rank_start = rank_end
+        total_heroes = len(ranked_heroes)
+        total_ratio = sum(HERO_TIER_RATIOS)
+        tier_quotas = [
+            total_heroes * ratio / total_ratio
+            for ratio in HERO_TIER_RATIOS
+        ]
+        tier_sizes = [int(quota) for quota in tier_quotas]
+        remaining_slots = total_heroes - sum(tier_sizes)
+        remainder_order = sorted(
+            range(len(tier_quotas)),
+            key=lambda tier: (
+                -(tier_quotas[tier] - tier_sizes[tier]),
+                tier,
+            ),
+        )
+        for tier in remainder_order[:remaining_slots]:
+            tier_sizes[tier] += 1
+
+        rank_start = 0
+        for tier, tier_size in enumerate(tier_sizes):
+            rank_end = rank_start + tier_size
+            for hero_id, _ in ranked_heroes[rank_start:rank_end]:
+                hero_tiers[hero_id] = tier
+            rank_start = rank_end
 
     return hero_tiers
 
@@ -146,6 +140,7 @@ def _get_analysis_data():
         _analysis_data["hero_tiers"] = _assign_hero_tiers(
             hero_strength_scores,
             appeared_hero_ids,
+            _analysis_data["hero_lanes"],
         )
 
     return _analysis_data
@@ -222,11 +217,7 @@ def get_available_heroes(drafted_hero_ids, lane):
     return [
         (hero_id, hero_name)
         for hero_id, hero_name, *_ in data["hero_stats"]
-        if (
-            lane == "All lane"
-            and data["hero_lanes"].get(hero_id) in LANE_SCORE_WEIGHTS
-            or data["hero_lanes"].get(hero_id) == lane
-        )
+        if data["hero_lanes"].get(hero_id) == lane
         and hero_id not in drafted_hero_ids
     ]
 
@@ -559,12 +550,7 @@ def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_h
     hero_scores = []
     
     for hero_id, hero_name in available_heroes:
-        candidate_lane = (
-            _get_analysis_data()["hero_lanes"][hero_id]
-            if lane == "All lane"
-            else lane
-        )
-        synergy_importance, counter_importance = LANE_SCORE_WEIGHTS[candidate_lane]
+        synergy_importance, counter_importance = LANE_SCORE_WEIGHTS[lane]
         strength_score = (calculate_hero_strength_score(hero_id))
         direct_score, direct_details = (calculate_direct_synergy_score(hero_id, ally_picks))
         indirect_score, indirect_details = (calculate_indirect_synergy_score(hero_id, ally_picks))
@@ -765,18 +751,13 @@ def recommend_heroes_with_prediction(
     final_scores = []
     for current_data in current_scores:
         hero_id, hero_name, current_score = current_data[:3]
-        candidate_lane = (
-            get_hero_lane(hero_id)
-            if lane == "All lane"
-            else lane
-        )
         predicted_ally_picks, predicted_enemy_picks = predict_future_draft(
             mode,
             current_draft,
             ally_picks,
             enemy_picks,
             drafted_hero_ids,
-            candidate_lane,
+            lane,
             cursor,
             my_side,
             hypothetical_ally_pick=hero_id,
@@ -790,7 +771,7 @@ def recommend_heroes_with_prediction(
             ally_picks + predicted_ally_picks,
             enemy_picks + predicted_enemy_picks,
             future_drafted_ids,
-            candidate_lane,
+            lane,
         )
         future_data = next(
             (data for data in future_scores if data[0] == hero_id),
