@@ -79,10 +79,13 @@ def build_analysis_data():
         hero_id: {"picks": 0, "bans": 0, "wins": 0}
         for hero_id, _, _ in heroes
     }
+    hero_lanes = {hero_id: lane for hero_id, _, lane in heroes}
     pick_pick_synergy = {}
     ban_pick_synergy = {}
     ban_pick_response_stats = {}
     draft_response_stats = {}
+    draft_counterability_stats = {}
+    lane_matchup_stats = {}
 
     for match in matches.values():
         winner = match["winner"]
@@ -109,6 +112,35 @@ def build_analysis_data():
             for pair in combinations(sorted(picks_by_side[side]), 2):
                 _increment_relationship(
                     pick_pick_synergy, pair, side == winner, match_weight
+                )
+
+        lane_picks_by_side = {
+            side: {}
+            for side in ("Blue", "Red")
+        }
+        for side in ("Blue", "Red"):
+            for hero_id in picks_by_side[side]:
+                lane = hero_lanes.get(hero_id)
+                if lane:
+                    lane_picks_by_side[side].setdefault(lane, []).append(hero_id)
+
+        for lane in set(lane_picks_by_side["Blue"]) & set(lane_picks_by_side["Red"]):
+            blue_heroes = lane_picks_by_side["Blue"][lane]
+            red_heroes = lane_picks_by_side["Red"][lane]
+            if len(blue_heroes) == 1 and len(red_heroes) == 1:
+                blue_hero = blue_heroes[0]
+                red_hero = red_heroes[0]
+                _increment_relationship(
+                    lane_matchup_stats,
+                    (blue_hero, red_hero),
+                    winner == "Blue",
+                    match_weight,
+                )
+                _increment_relationship(
+                    lane_matchup_stats,
+                    (red_hero, blue_hero),
+                    winner == "Red",
+                    match_weight,
                 )
 
         red_bans = [
@@ -176,6 +208,21 @@ def build_analysis_data():
                     response_side == winner,
                     match_weight,
                 )
+                _increment_relationship(
+                    draft_counterability_stats,
+                    (observed_order, observed_hero),
+                    response_side == winner,
+                    match_weight,
+                )
+
+    draft_counterability_baselines = {}
+    for (observed_order, _), stats in draft_counterability_stats.items():
+        baseline = draft_counterability_baselines.setdefault(
+            observed_order,
+            {"games": 0, "wins": 0},
+        )
+        baseline["games"] += stats["games"]
+        baseline["wins"] += stats["wins"]
 
     total_matches = sum(match["weight"] for match in matches.values())
     hero_stats = []
@@ -203,11 +250,14 @@ def build_analysis_data():
 
     return {
         "hero_stats": hero_stats,
-        "hero_lanes": {hero_id: lane for hero_id, _, lane in heroes},
+        "hero_lanes": hero_lanes,
         "pick_pick_synergy": pick_pick_synergy,
         "ban_pick_synergy": ban_pick_synergy,
         "draft_response_stats": draft_response_stats,
         "ban_pick_response_stats": ban_pick_response_stats,
+        "draft_counterability_stats": draft_counterability_stats,
+        "draft_counterability_baselines": draft_counterability_baselines,
+        "lane_matchup_stats": lane_matchup_stats,
     }
 
 
