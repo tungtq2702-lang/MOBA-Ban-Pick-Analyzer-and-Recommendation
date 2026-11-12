@@ -2,7 +2,7 @@ import sqlite3
 from itertools import combinations
 from pathlib import Path
 
-DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "aov.db"
+DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "aov-v0.db"
 
 DRAFT_RESPONSES = [
     (6, [5]),

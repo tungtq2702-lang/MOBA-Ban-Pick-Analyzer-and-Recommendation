@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 
 
-DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "aov.db"
+DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "aov-v0.db"
 
 def create_database():
     connection = sqlite3.connect(DATABASE_PATH)

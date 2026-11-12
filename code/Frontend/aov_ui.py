@@ -23,7 +23,7 @@ from recommendation import (
 )
 from matches_input import get_hero_id
 
-DATABASE_PATH = PROJECT_DIRECTORY / "data" / "aov.db"
+DATABASE_PATH = PROJECT_DIRECTORY / "data" / "aov-v0.db"
 HERO_IMAGE_FOLDER = PROJECT_DIRECTORY / "assets" / "hero_images"
 COLORS = {
     "background": "#06162F",

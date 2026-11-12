@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 PROJECT_DIRECTORY = Path(__file__).resolve().parents[2]
-DATABASE_PATH = PROJECT_DIRECTORY / "data" / "aov.db"
+DATABASE_PATH = PROJECT_DIRECTORY / "data" / "aov-v0.db"
 WORKBOOK_PATH = PROJECT_DIRECTORY / "imports" / "AOV_Data.xlsx"
 
 def import_heroes():
