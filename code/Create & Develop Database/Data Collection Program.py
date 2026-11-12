@@ -1,11 +1,5 @@
-from create_database import create_database
-from import_heroes import import_heroes
-from import_tournaments import import_tournaments
-from matches_input import collect_match
+from admin_app import main
 
-create_database()
-import_heroes()
-import_tournaments()
 
-while True:
-    collect_match()
+if __name__ == "__main__":
+    main()

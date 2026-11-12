@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 database/*.db
+data/backups/
+build/
+dist/
+.venv-build/

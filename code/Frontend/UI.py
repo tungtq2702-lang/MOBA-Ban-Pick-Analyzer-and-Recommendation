@@ -10,15 +10,25 @@ from PIL import Image, ImageOps, ImageTk
 
 
 FRONTEND_DIRECTORY = Path(__file__).resolve().parent
-PROJECT_DIRECTORY = Path(__file__).resolve().parents[2]
-BACKGROUND_PATH = PROJECT_DIRECTORY / "assets" / "background_images" / "background.png"
+PROJECT_DIRECTORY = Path(
+    getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])
+)
+BACKEND_DIRECTORY = PROJECT_DIRECTORY / "code" / "Backend"
+sys.path.insert(0, str(BACKEND_DIRECTORY))
+
+from app_paths import resource_path
+
+BACKGROUND_PATH = resource_path(
+    "assets",
+    "background_images",
+    "background.png",
+)
 AOV_LOG_PATH = Path(tempfile.gettempdir()) / "moba-draft-aov.log"
-LOGO_DIRECTORY = PROJECT_DIRECTORY / "assets" / "logo_images"
 LOGO_PATHS = {
-    "aov": LOGO_DIRECTORY / "AoV_Logo.png",
-    "hok": LOGO_DIRECTORY / "HoK_Logo.png",
-    "lol": LOGO_DIRECTORY / "LoL_Logo.png",
-    "mlbb": LOGO_DIRECTORY / "MLB_Logo.png",
+    "aov": resource_path("assets", "logo_images", "AoV_Logo.png"),
+    "hok": resource_path("assets", "logo_images", "HoK_Logo.png"),
+    "lol": resource_path("assets", "logo_images", "LoL_Logo.png"),
+    "mlbb": resource_path("assets", "logo_images", "MLB_Logo.png"),
 }
 COLORS = {
     "navy": "#031B43",
@@ -66,8 +76,16 @@ def show_arena_of_valor(root):
 
     try:
         with AOV_LOG_PATH.open("a", encoding="utf-8") as log_file:
+            command = (
+                [sys.executable, "--aov"]
+                if getattr(sys, "frozen", False)
+                else [
+                    sys.executable,
+                    str(FRONTEND_DIRECTORY / "aov_ui.py"),
+                ]
+            )
             subprocess.Popen(
-                [sys.executable, str(FRONTEND_DIRECTORY / "aov_ui.py")],
+                command,
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 **launch_options,
@@ -400,4 +418,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--aov" in sys.argv:
+        import aov_ui
+    else:
+        main()

@@ -7,7 +7,9 @@ from pathlib import Path
 
 from PIL import Image, ImageTk, ImageOps
 
-PROJECT_DIRECTORY = Path(__file__).resolve().parents[2]
+PROJECT_DIRECTORY = Path(
+    getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])
+)
 CODE_DIRECTORY = PROJECT_DIRECTORY / "code"
 for import_directory in (
     CODE_DIRECTORY / "Backend",
@@ -15,6 +17,7 @@ for import_directory in (
 ):
     sys.path.insert(0, str(import_directory))
 
+from app_paths import database_path, resource_path
 from recommendation import (
     get_draft_position,
     get_hero_tier,
@@ -23,8 +26,8 @@ from recommendation import (
 )
 from matches_input import get_hero_id
 
-DATABASE_PATH = PROJECT_DIRECTORY / "data" / "aov-v0.db"
-HERO_IMAGE_FOLDER = PROJECT_DIRECTORY / "assets" / "hero_images"
+DATABASE_PATH = database_path()
+HERO_IMAGE_FOLDER = resource_path("assets", "hero_images")
 COLORS = {
     "background": "#06162F",
     "panel": "#082653",
@@ -688,7 +691,7 @@ main_window_id = canvas.create_window(
 )
 
 background_image = Image.open(
-    PROJECT_DIRECTORY / "assets" / "background_images" / "background.png"
+    resource_path("assets", "background_images", "background.png")
 )
 
 background_label = tk.Label(
