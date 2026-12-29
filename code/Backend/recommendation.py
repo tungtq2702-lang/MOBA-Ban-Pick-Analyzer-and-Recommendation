@@ -1,6 +1,5 @@
 _analysis_data = None
 SAMPLE_CONFIDENCE_PRIOR_GAMES = 5.0
-HERO_TIER_RATIOS = (17, 10, 38, 34)
 COUNTERABILITY_PENALTY_WEIGHT = 0.2
 MAX_COUNTERABILITY_PENALTY = 100 * COUNTERABILITY_PENALTY_WEIGHT
 EARLY_DRAFT_PICK_LIMIT = 2
@@ -48,34 +47,65 @@ def _assign_hero_tiers(hero_strength_scores, appeared_hero_ids, hero_lanes):
             heroes_by_lane.setdefault(lane, []).append((hero_id, score))
 
     for lane_heroes in heroes_by_lane.values():
-        ranked_heroes = sorted(
-            lane_heroes,
-            key=lambda item: (-item[1], item[0]),
-        )
-        total_heroes = len(ranked_heroes)
-        total_ratio = sum(HERO_TIER_RATIOS)
-        tier_quotas = [
-            total_heroes * ratio / total_ratio
-            for ratio in HERO_TIER_RATIOS
-        ]
-        tier_sizes = [int(quota) for quota in tier_quotas]
-        remaining_slots = total_heroes - sum(tier_sizes)
-        remainder_order = sorted(
-            range(len(tier_quotas)),
-            key=lambda tier: (
-                -(tier_quotas[tier] - tier_sizes[tier]),
-                tier,
-            ),
-        )
-        for tier in remainder_order[:remaining_slots]:
-            tier_sizes[tier] += 1
+        scores_by_frequency = {}
+        for _, score in lane_heroes:
+            scores_by_frequency[score] = scores_by_frequency.get(score, 0) + 1
+        unique_scores = sorted(scores_by_frequency)
+        tier_count = min(4, len(unique_scores))
 
-        rank_start = 0
-        for tier, tier_size in enumerate(tier_sizes):
-            rank_end = rank_start + tier_size
-            for hero_id, _ in ranked_heroes[rank_start:rank_end]:
-                hero_tiers[hero_id] = tier
-            rank_start = rank_end
+        prefix_counts = [0]
+        prefix_sums = [0]
+        prefix_squared_sums = [0]
+        for score in unique_scores:
+            count = scores_by_frequency[score]
+            prefix_counts.append(prefix_counts[-1] + count)
+            prefix_sums.append(prefix_sums[-1] + score * count)
+            prefix_squared_sums.append(
+                prefix_squared_sums[-1] + score * score * count
+            )
+
+        def interval_sse(start, end):
+            count = prefix_counts[end] - prefix_counts[start]
+            score_sum = prefix_sums[end] - prefix_sums[start]
+            squared_sum = (
+                prefix_squared_sums[end] - prefix_squared_sums[start]
+            )
+            return squared_sum - score_sum * score_sum / count
+
+        score_count = len(unique_scores)
+        costs = [
+            [float("inf")] * (score_count + 1)
+            for _ in range(tier_count + 1)
+        ]
+        split_points = [
+            [None] * (score_count + 1)
+            for _ in range(tier_count + 1)
+        ]
+        costs[0][0] = 0
+
+        # Minimize within-tier squared error while keeping equal scores together.
+        for tiers in range(1, tier_count + 1):
+            for end in range(tiers, score_count + 1):
+                for start in range(tiers - 1, end):
+                    cost = costs[tiers - 1][start] + interval_sse(
+                        start,
+                        end,
+                    )
+                    if cost < costs[tiers][end]:
+                        costs[tiers][end] = cost
+                        split_points[tiers][end] = start
+
+        score_tiers = {}
+        end = score_count
+        for tier in range(tier_count, 0, -1):
+            start = split_points[tier][end]
+            display_tier = tier_count - tier
+            for score in unique_scores[start:end]:
+                score_tiers[score] = display_tier
+            end = start
+
+        for hero_id, score in lane_heroes:
+            hero_tiers[hero_id] = score_tiers[score]
 
     return hero_tiers
 

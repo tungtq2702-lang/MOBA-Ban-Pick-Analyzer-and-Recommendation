@@ -1,6 +1,7 @@
 import unittest
 
 from recommendation import (
+    _assign_hero_tiers,
     _calculate_weighted_recommendation_score,
     get_recommendation_score_weights,
     normalize_relationship_score_with_evidence,
@@ -78,6 +79,51 @@ class RecommendationScoringTests(unittest.TestCase):
         )
 
         self.assertAlmostEqual(adjusted_score, 48.8636, places=3)
+
+    def test_hero_tiers_follow_natural_score_breaks(self):
+        scores = {
+            1: 0,
+            2: 1,
+            3: 2,
+            4: 10,
+            5: 11,
+            6: 12,
+            7: 30,
+            8: 31,
+            9: 32,
+            10: 100,
+            11: 101,
+            12: 102,
+        }
+        lanes = {hero_id: "DSL" for hero_id in scores}
+
+        tiers = _assign_hero_tiers(scores, set(scores), lanes)
+
+        self.assertEqual({tiers[hero_id] for hero_id in (1, 2, 3)}, {3})
+        self.assertEqual({tiers[hero_id] for hero_id in (4, 5, 6)}, {2})
+        self.assertEqual({tiers[hero_id] for hero_id in (7, 8, 9)}, {1})
+        self.assertEqual({tiers[hero_id] for hero_id in (10, 11, 12)}, {0})
+
+    def test_unanalysed_heroes_remain_tier_four(self):
+        tiers = _assign_hero_tiers(
+            {1: 20, 2: 40, 3: 40, 4: 60},
+            {1, 2, 3},
+            {1: "DSL", 2: "DSL", 3: "DSL", 4: "DSL"},
+        )
+
+        self.assertEqual(tiers[4], 4)
+        self.assertEqual(tiers[1], 1)
+        self.assertEqual(tiers[2], tiers[3])
+        self.assertEqual(tiers[2], 0)
+
+    def test_tiers_use_only_available_distinct_score_bands(self):
+        tiers = _assign_hero_tiers(
+            {1: 10, 2: 10, 3: 20},
+            {1, 2, 3},
+            {1: "DSL", 2: "DSL", 3: "DSL"},
+        )
+
+        self.assertEqual(tiers, {1: 1, 2: 1, 3: 0})
 
 
 if __name__ == "__main__":
