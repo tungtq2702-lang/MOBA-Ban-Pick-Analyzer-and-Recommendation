@@ -1,10 +1,35 @@
 _analysis_data = None
 SAMPLE_CONFIDENCE_PRIOR_GAMES = 5.0
-HERO_TIER_RATIOS = (26, 39, 29, 36)
-LANE_MATCHUP_SCORE_WEIGHT = 0.2
+HERO_TIER_RATIOS = (17, 10, 38, 34)
 COUNTERABILITY_PENALTY_WEIGHT = 0.2
-SYNERGY_WEIGHT_MULTIPLIER = 0.9
-COUNTER_WEIGHT_MULTIPLIER = 1.1
+MAX_COUNTERABILITY_PENALTY = 100 * COUNTERABILITY_PENALTY_WEIGHT
+EARLY_DRAFT_PICK_LIMIT = 2
+EARLY_DRAFT_FIT_WEIGHT = 0.35
+EARLY_STRENGTH_WEIGHT = 0.65
+ESTABLISHED_SCORE_WEIGHTS = {
+    "synergy": 0.275,
+    "counter_response": 0.225,
+    "lane_matchup": 0.15,
+    "ban_pick_response": 0.05,
+    "counterability": 0.05,
+    "strength": 0.25,
+}
+
+
+def get_recommendation_score_weights(total_picks):
+    if total_picks > EARLY_DRAFT_PICK_LIMIT:
+        return ESTABLISHED_SCORE_WEIGHTS.copy()
+
+    relationship_scale = EARLY_DRAFT_FIT_WEIGHT / (
+        1 - ESTABLISHED_SCORE_WEIGHTS["strength"]
+    )
+    weights = {
+        component: weight * relationship_scale
+        for component, weight in ESTABLISHED_SCORE_WEIGHTS.items()
+        if component != "strength"
+    }
+    weights["strength"] = EARLY_STRENGTH_WEIGHT
+    return weights
 
 
 def _assign_hero_tiers(hero_strength_scores, appeared_hero_ids, hero_lanes):
@@ -342,6 +367,82 @@ def normalize_counter_relationship_score(score, relationship_data):
     )
     return (lower_count / (len(directional_scores) - 1)) * 100
 
+
+def normalize_relationship_score_with_evidence(
+    score,
+    relationship_data,
+    details,
+    candidate_hero_id,
+    possible_pair_count,
+    directional=False,
+):
+    if not details or not possible_pair_count:
+        return 50
+
+    if directional:
+        normalized_score = normalize_counter_relationship_score(
+            score,
+            relationship_data,
+        )
+    else:
+        normalized_score = normalize_relationship_score(
+            score,
+            relationship_data,
+        )
+
+    pair_confidences = []
+    for other_hero_id, _ in details:
+        if directional:
+            pair_stats = (
+                relationship_data.get((candidate_hero_id, other_hero_id)),
+                relationship_data.get((other_hero_id, candidate_hero_id)),
+            )
+        else:
+            pair_stats = (
+                relationship_data.get(
+                    tuple(sorted((candidate_hero_id, other_hero_id)))
+                ),
+            )
+
+        games = sum(
+            stats["games"]
+            for stats in pair_stats
+            if stats is not None
+        )
+        pair_confidences.append(
+            games / (games + SAMPLE_CONFIDENCE_PRIOR_GAMES)
+            if games
+            else 0
+        )
+
+    coverage = min(len(details) / possible_pair_count, 1)
+    sample_confidence = sum(pair_confidences) / len(pair_confidences)
+    evidence_confidence = coverage * sample_confidence
+    return 50 + (normalized_score - 50) * evidence_confidence
+
+
+def _calculate_weighted_recommendation_score(
+    direct_synergy,
+    indirect_synergy,
+    counter_response,
+    lane_matchup,
+    ban_pick_response,
+    counterability,
+    strength,
+    total_picks,
+):
+    weights = get_recommendation_score_weights(total_picks)
+    synergy_score = (2 * direct_synergy + indirect_synergy) / 3
+    return (
+        weights["synergy"] * synergy_score
+        + weights["counter_response"] * counter_response
+        + weights["lane_matchup"] * lane_matchup
+        + weights["ban_pick_response"] * ban_pick_response
+        + weights["counterability"] * counterability
+        + weights["strength"] * strength
+    )
+
+
 def get_synergy_reason(candidate_name, other_name, score):
 
     if score >= 90:
@@ -590,7 +691,7 @@ def calculate_counterability_penalty(candidate_hero_id, mode, current_draft):
     if candidate_stats is not None:
         orders_to_score = (candidate_order,)
     elif mode == "Tournament" and candidate_order in baselines:
-        return 0
+        return None
     else:
         orders_to_score = tuple(
             observed_order
@@ -618,7 +719,7 @@ def calculate_counterability_penalty(candidate_hero_id, mode, current_draft):
         total_games += stats["games"]
 
     if not total_games:
-        return 0
+        return None
 
     relative_vulnerability = max(0, weighted_excess / total_games)
     opportunity_ratio = min(future_enemy_picks / 5, 1)
@@ -630,32 +731,13 @@ def calculate_counterability_penalty(candidate_hero_id, mode, current_draft):
     )
 
 
-LANE_SCORE_WEIGHTS = {
-    "DSL": (0.45, 0.55),
-    "JUG": (0.65, 0.35),
-    "MID": (0.60, 0.40),
-    "ADL": (0.70, 0.30),
-    "SUP": (0.75, 0.25),
-}
-
-
 def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_hero_ids, lane):
     available_heroes = get_available_heroes(drafted_hero_ids, lane)
-    
+    analysis_data = _get_analysis_data()
     hero_scores = []
     
     for hero_id, hero_name in available_heroes:
-        lane_synergy_weight, lane_counter_weight = LANE_SCORE_WEIGHTS[lane]
-        adjusted_synergy_weight = (
-            lane_synergy_weight * SYNERGY_WEIGHT_MULTIPLIER
-        )
-        adjusted_counter_weight = (
-            lane_counter_weight * COUNTER_WEIGHT_MULTIPLIER
-        )
-        weight_total = adjusted_synergy_weight + adjusted_counter_weight
-        synergy_importance = adjusted_synergy_weight / weight_total
-        counter_importance = adjusted_counter_weight / weight_total
-        strength_score = (calculate_hero_strength_score(hero_id))
+        strength_score = calculate_hero_strength_score(hero_id)
         direct_score, direct_details = (calculate_direct_synergy_score(hero_id, ally_picks))
         indirect_score, indirect_details = (calculate_indirect_synergy_score(hero_id, ally_picks))
         response_score, response_details = (calculate_response_score(hero_id, enemy_picks))
@@ -669,19 +751,58 @@ def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_h
             mode,
             current_draft,
         )
-        
-        synergy_score = direct_score + 0.50 * indirect_score
-        counter_score = response_score + 0.05 * ban_pick_response_score
-        final_score = (
-            0.70
-            * (
-                synergy_importance * synergy_score
-                + counter_importance * counter_score
-            )
-            + 1.1 * strength_score
+
+        direct_synergy = normalize_relationship_score_with_evidence(
+            direct_score,
+            analysis_data["pick_pick_synergy"],
+            direct_details,
+            hero_id,
+            len(ally_picks),
         )
-        final_score += LANE_MATCHUP_SCORE_WEIGHT * (lane_matchup_score - 50)
-        final_score -= counterability_penalty
+        indirect_synergy = normalize_relationship_score_with_evidence(
+            indirect_score,
+            analysis_data["ban_pick_synergy"],
+            indirect_details,
+            hero_id,
+            len(ally_picks),
+        )
+        counter_response = normalize_relationship_score_with_evidence(
+            response_score,
+            analysis_data["draft_response_stats"],
+            response_details,
+            hero_id,
+            len(enemy_picks),
+            directional=True,
+        )
+        ban_pick_response = normalize_relationship_score_with_evidence(
+            ban_pick_response_score,
+            analysis_data["ban_pick_response_stats"],
+            ban_pick_response_details,
+            hero_id,
+            len(enemy_picks),
+            directional=True,
+        )
+        counterability_score = (
+            50
+            if counterability_penalty is None
+            else max(
+                0,
+                100
+                - counterability_penalty
+                * 100
+                / MAX_COUNTERABILITY_PENALTY,
+            )
+        )
+        final_score = _calculate_weighted_recommendation_score(
+            direct_synergy,
+            indirect_synergy,
+            counter_response,
+            lane_matchup_score,
+            ban_pick_response,
+            counterability_score,
+            strength_score,
+            len(ally_picks) + len(enemy_picks),
+        )
         
         hero_scores.append(
             (
@@ -698,7 +819,11 @@ def generate_hero_scores(mode, current_draft, ally_picks, enemy_picks, drafted_h
                 response_details, 
                 ban_pick_response_details,
                 lane_matchup_details,
-                round(counterability_penalty, 2),
+                (
+                    round(counterability_penalty, 2)
+                    if counterability_penalty is not None
+                    else None
+                ),
             )
         )
         
@@ -1013,7 +1138,10 @@ def get_recommendation_reasons(candidate_name, current_data, future_data):
 
     if len(current_data) > 13:
         counterability_penalty = current_data[13]
-        if counterability_penalty >= 0.5:
+        if (
+            counterability_penalty is not None
+            and counterability_penalty >= 0.5
+        ):
             evidence.append(
                 (
                     50 + min(counterability_penalty * 10, 40),

@@ -11,7 +11,7 @@ class DatabaseAdminApp:
         self.root.title("AoV Database Admin")
         self.root.geometry("1180x820")
         self.root.minsize(1000, 700)
-        self.hero_ids_by_label = {}
+        self.hero_ids_by_name = {}
         self.tournament_ids_by_label = {}
         self.selected_tournament_id = None
 
@@ -214,39 +214,31 @@ class DatabaseAdminApp:
 
         draft = ttk.LabelFrame(
             self.matches_tab,
-            text="Draft order",
+            text="Draft heroes",
             padding=10,
         )
         draft.pack(fill="x", pady=12)
-        self.draft_vars = []
-        self.draft_combos = []
-        for index, (side, action) in enumerate(admin_data.DRAFT_ORDER):
-            column = index // 6
-            row = index % 6
-            slot = index + 1
-            ttk.Label(
-                draft,
-                text=f"{slot:02d}. {side} {action}",
-                width=17,
-            ).grid(row=row, column=column * 2, sticky="w", padx=(2, 6), pady=5)
-            variable = tk.StringVar()
-            combo = ttk.Combobox(
-                draft,
-                textvariable=variable,
-                state="readonly",
-                width=27,
+        ttk.Label(
+            draft,
+            text=(
+                "Enter 18 hero names separated by commas, in draft order. "
+                "Use No Ban only in ban slots."
+            ),
+        ).pack(anchor="w", pady=(0, 6))
+        draft_order_hint = ", ".join(
+            f"{index}. {side} {action}"
+            for index, (side, action) in enumerate(
+                admin_data.DRAFT_ORDER,
+                start=1,
             )
-            combo.grid(
-                row=row,
-                column=column * 2 + 1,
-                sticky="ew",
-                padx=(0, 18),
-                pady=5,
-            )
-            self.draft_vars.append(variable)
-            self.draft_combos.append(combo)
-        for column in range(3):
-            draft.columnconfigure(column * 2 + 1, weight=1)
+        )
+        ttk.Label(
+            draft,
+            text=draft_order_hint,
+            wraplength=1050,
+        ).pack(anchor="w", pady=(0, 6))
+        self.draft_input = tk.Text(draft, height=4, wrap="word")
+        self.draft_input.pack(fill="x", expand=True)
 
         buttons = ttk.Frame(self.matches_tab)
         buttons.pack(fill="x", pady=(0, 12))
@@ -321,29 +313,10 @@ class DatabaseAdminApp:
             self.hero_tree.insert("", "end", values=(hero_id, name, lane))
             self.hero_names_by_id[hero_id] = name
 
-        all_hero_labels = [
-            f"{name} [{hero_id}]"
+        self.hero_ids_by_name = {
+            name.casefold(): hero_id
             for hero_id, name, _ in heroes
-        ]
-        self.hero_ids_by_label = {
-            label: hero_id
-            for hero_id, name, _ in heroes
-            for label in (f"{name} [{hero_id}]",)
         }
-        self._refresh_draft_options(all_hero_labels)
-
-    def _refresh_draft_options(self, hero_labels):
-        no_ban_label = "No Ban"
-        self.hero_ids_by_label[no_ban_label] = None
-        for index, (_, action) in enumerate(admin_data.DRAFT_ORDER):
-            values = [
-                label
-                for label in hero_labels
-                if self.hero_ids_by_label[label] is not None
-            ]
-            if action == "Ban":
-                values.insert(0, no_ban_label)
-            self.draft_combos[index]["values"] = values
 
     def _refresh_tournaments(self):
         self.tournament_tree.delete(*self.tournament_tree.get_children())
@@ -520,21 +493,8 @@ class DatabaseAdminApp:
             )
             return
 
-        hero_ids = []
-        for index, variable in enumerate(self.draft_vars):
-            hero_label = variable.get()
-            hero_id = self.hero_ids_by_label.get(hero_label)
-            if hero_id is None:
-                side, action = admin_data.DRAFT_ORDER[index]
-                messagebox.showwarning(
-                    "Incomplete draft",
-                    f"Choose a hero for slot {index + 1} ({side} {action}).",
-                    parent=self.root,
-                )
-                return
-            hero_ids.append(hero_id)
-
         try:
+            hero_ids = self._parse_draft_input()
             result = admin_data.save_match(
                 tournament_id,
                 self.match_date_var.get().strip(),
@@ -558,9 +518,45 @@ class DatabaseAdminApp:
                 parent=self.root,
             )
 
+    def _parse_draft_input(self):
+        hero_names = [
+            hero_name.strip()
+            for hero_name in self.draft_input.get("1.0", "end-1c").split(",")
+        ]
+        if len(hero_names) != len(admin_data.DRAFT_ORDER):
+            raise ValueError(
+                f"Enter exactly {len(admin_data.DRAFT_ORDER)} hero names "
+                "separated by commas."
+            )
+
+        hero_ids = []
+        for index, (hero_name, (side, action)) in enumerate(
+            zip(hero_names, admin_data.DRAFT_ORDER),
+            start=1,
+        ):
+            if not hero_name:
+                raise ValueError(f"Draft slot {index} ({side} {action}) is empty.")
+            if hero_name.casefold() == "no ban":
+                if action != "Ban":
+                    raise ValueError(
+                        f"No Ban can only be used in ban slots "
+                        f"(slot {index} is {side} {action})."
+                    )
+                hero_ids.append(None)
+                continue
+
+            hero_id = self.hero_ids_by_name.get(hero_name.casefold())
+            if hero_id is None:
+                raise ValueError(
+                    f"Unknown hero in slot {index} ({side} {action}): "
+                    f"{hero_name}."
+                )
+            hero_ids.append(hero_id)
+
+        return hero_ids
+
     def clear_match_form(self):
-        for variable in self.draft_vars:
-            variable.set("")
+        self.draft_input.delete("1.0", "end")
         self.match_date_var.set("")
         self.match_winner_var.set("")
 
