@@ -1,4 +1,8 @@
+from bisect import bisect_left
+
+
 _analysis_data = None
+_normalized_relationship_score_cache = {}
 SAMPLE_CONFIDENCE_PRIOR_GAMES = 5.0
 COUNTERABILITY_PENALTY_WEIGHT = 0.2
 MAX_COUNTERABILITY_PENALTY = 100 * COUNTERABILITY_PENALTY_WEIGHT
@@ -334,6 +338,47 @@ def calculate_directional_relationship_difference(relationship_data, pair):
     return forward_score - reverse_score
 
 
+def _get_normalized_relationship_scores(relationship_data, directional=False):
+    cache_key = None
+    if _analysis_data is not None:
+        relationship_keys = (
+            "pick_pick_synergy",
+            "ban_pick_synergy",
+            "draft_response_stats",
+            "ban_pick_response_stats",
+        )
+        if any(
+            relationship_data is _analysis_data.get(key)
+            for key in relationship_keys
+        ):
+            cache_key = (id(relationship_data), directional)
+            cached = _normalized_relationship_score_cache.get(cache_key)
+            if cached is not None and cached[0] is relationship_data:
+                return cached[1]
+
+    if directional:
+        scores = [
+            calculate_directional_relationship_difference(
+                relationship_data,
+                pair,
+            )
+            for pair in relationship_data
+        ]
+    else:
+        scores = [
+            calculate_relationship_score(data["wins"], data["games"])
+            for data in relationship_data.values()
+        ]
+
+    sorted_scores = tuple(sorted(scores))
+    if cache_key is not None:
+        _normalized_relationship_score_cache[cache_key] = (
+            relationship_data,
+            sorted_scores,
+        )
+    return sorted_scores
+
+
 def get_relationship_score_range (relationship_data):
     scores = []
     
@@ -351,39 +396,21 @@ def get_relationship_score_range (relationship_data):
         return min(scores), max(scores)
     
 def normalize_relationship_score(score, relationship_data):
-    all_scores = []
-    
-    for pair, data in relationship_data.items():
-        wins = data["wins"]
-        games = data["games"]
-        
-        relationship_score = calculate_relationship_score(wins, games)
-        
-        all_scores.append(relationship_score)
+    all_scores = _get_normalized_relationship_scores(relationship_data)
     
     if not all_scores:
         return 50
     
-    all_scores.sort()
-    
     if len(all_scores) == 1:
         return 50
-    
-    lower_count = 0
-    
-    for other_score in  all_scores:
-        if other_score < score:
-            lower_count += 1
-    
-    normalized_score = (lower_count / (len(all_scores) - 1)) * 100
-    
-    return normalized_score
+
+    return (bisect_left(all_scores, score) / (len(all_scores) - 1)) * 100
 
 def normalize_counter_relationship_score(score, relationship_data):
-    directional_scores = [
-        calculate_directional_relationship_difference(relationship_data, pair)
-        for pair in relationship_data
-    ]
+    directional_scores = _get_normalized_relationship_scores(
+        relationship_data,
+        directional=True,
+    )
 
     if not directional_scores:
         return 50
@@ -391,11 +418,11 @@ def normalize_counter_relationship_score(score, relationship_data):
     if len(directional_scores) == 1:
         return 50
 
-    lower_count = sum(
-        other_score < score
-        for other_score in directional_scores
+    return (
+        bisect_left(directional_scores, score)
+        / (len(directional_scores) - 1)
+        * 100
     )
-    return (lower_count / (len(directional_scores) - 1)) * 100
 
 
 def normalize_relationship_score_with_evidence(

@@ -1,9 +1,15 @@
 import unittest
 
+import recommendation as recommendation_module
+
 from recommendation import (
     _assign_hero_tiers,
     _calculate_weighted_recommendation_score,
+    calculate_directional_relationship_difference,
+    calculate_relationship_score,
     get_recommendation_score_weights,
+    normalize_counter_relationship_score,
+    normalize_relationship_score,
     normalize_relationship_score_with_evidence,
 )
 
@@ -79,6 +85,61 @@ class RecommendationScoringTests(unittest.TestCase):
         )
 
         self.assertAlmostEqual(adjusted_score, 48.8636, places=3)
+
+    def test_cached_relationship_ranks_match_strict_rank_semantics(self):
+        relationship_data = {
+            (1, 2): {"wins": 3.0, "games": 5.0},
+            (1, 3): {"wins": 1.0, "games": 3.0},
+            (1, 4): {"wins": 2.0, "games": 4.0},
+        }
+        directional_score = calculate_directional_relationship_difference(
+            relationship_data,
+            (1, 2),
+        )
+        directional_scores = [
+            calculate_directional_relationship_difference(
+                relationship_data,
+                pair,
+            )
+            for pair in relationship_data
+        ]
+        relationship_score = calculate_relationship_score(
+            relationship_data[(1, 2)]["wins"],
+            relationship_data[(1, 2)]["games"],
+        )
+        relationship_scores = [
+            calculate_relationship_score(stats["wins"], stats["games"])
+            for stats in relationship_data.values()
+        ]
+        previous_analysis_data = recommendation_module._analysis_data
+        recommendation_module._analysis_data = {
+            "pick_pick_synergy": relationship_data,
+            "draft_response_stats": relationship_data,
+        }
+        try:
+            self.assertEqual(
+                normalize_relationship_score(
+                    relationship_score,
+                    relationship_data,
+                ),
+                sum(value < relationship_score for value in relationship_scores)
+                / (len(relationship_scores) - 1)
+                * 100,
+            )
+            self.assertEqual(
+                normalize_counter_relationship_score(
+                    directional_score,
+                    relationship_data,
+                ),
+                sum(
+                    value < directional_score
+                    for value in directional_scores
+                )
+                / (len(directional_scores) - 1)
+                * 100,
+            )
+        finally:
+            recommendation_module._analysis_data = previous_analysis_data
 
     def test_hero_tiers_follow_natural_score_breaks(self):
         scores = {
